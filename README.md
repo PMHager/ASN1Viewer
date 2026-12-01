@@ -16,7 +16,7 @@ Kryptografische Nachweise – von der digitalen Signatur an einer Telekom-Rechnu
 * **Kontextbezogene Analyse:** Durch Eltern-Kind-Rückreferenzen im Ansichtsbaum werden auch verschachtelte Unterstrukturen (etwa innerhalb eines `BIT STRING` oder `OCTET STRING`) erkannt und verständlich benannt und kommentiert.
 * **Umfangreiche OID-Datenbank:** Direkte namentliche Auflösung von Object Identifiern mit Beschreibungen, OID-Pfaden, Verweisen und Links auf zugrundeliegende Standards (RFC, ISO, ETSI, BSI etc.).
 * **Lokale Sicherheit:** Im Gegensatz zu Online-Tools verlassen sensible Daten, wie etwa kryptografische Schlüssel, zur Einsichtnahme niemals den Rechner.
-* **Nahtlose Windows-Integration:** Über eine Kontextmenü-Erweiterung (`ASN.1 View`) lassen sich Dateien sowie eingebettete Signaturen direkt aus dem Explorer heraus, sowie per Drag & Drop auch aus dem Mailprogramm laden und untersuchen.
+* **Nahtlose Windows-Integration:** Über eine Kontextmenü-Erweiterung (`ASN.1 View`) lassen sich Dateien und eingebettete Signaturen direkt aus dem Explorer heraus, sowie per Drag & Drop auch aus dem Mailprogramm laden und untersuchen.
 
 ---
 
@@ -49,7 +49,7 @@ Unterstützung von Konstrukten mit unbestimmter Länge bis zum abschließenden `
 
 Vollständige Unterstützung der ASN.1-Basistypen nach ITU-T X.680 (u. a. `EXTERNAL`, `EMBEDDED PDV`, `CHARACTER STRING`, segmentierte Strings sowie `UTCTime` und `GeneralizedTime`) einschließlich aufgelöster Feldbezeichner (`Type name ::= Value`):
 
-![Indefinite Length Encoding und verschachtelte Strukturen](docs/images/05-x680Test.png)
+![X.680-Basistypen und erkannte Feldbezeichner im ASN.1 Viewer](docs/images/05-x680Test.png)
 
 ---
 
@@ -129,7 +129,7 @@ Besonders relevant im europäischen Rechtsraum (eIDAS) und im deutschen Gesundhe
 
 **4. Netzwerk-, Authentifizierungs- & Verzeichnisprotokolle**
 
-Diese Protokolle verwanden auch `EXTERNAL` Tags.
+Diese Protokolle verwenden auch `Application` Tags.
 
 | **Protokoll / Standard**                      | **Typische Dateiendungen**    | **Einstiegsstruktur & Erkennungsmerkmal**                    |
 | --------------------------------------------- | ----------------------------- | ------------------------------------------------------------ |
