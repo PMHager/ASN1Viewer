@@ -4,6 +4,7 @@
 
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using static System.Math;
 
@@ -211,12 +212,12 @@ namespace Asn1View
                             Universal.ObjectIdentifier => OidToString(value),
                             Universal.ObjectDescriptor => RestrictedStringToString(GetAllStringBytes()),
                             Universal.External => string.Empty,
-                            Universal.Real => RestrictedStringToString(value),
+                            Universal.Real => RealToString(value),
                             Universal.Enumerated => IntegerToString(value),
                             Universal.Embedded => string.Empty,
                             Universal.UTF8String => UTF8StringToString(GetAllStringBytes()),
-                            Universal.RelativeObjectIdentifier => RestrictedStringToString(value),
-                            Universal.Time => RestrictedStringToString(value),
+                            Universal.RelativeObjectIdentifier => RelativeOidToString(value),
+                            Universal.Time => TimeToString(value),
                             Universal.Sequence => string.Empty,
                             Universal.Set => string.Empty,
                             Universal.NumericString => RestrictedStringToString(GetAllStringBytes()),
@@ -232,10 +233,10 @@ namespace Asn1View
                             Universal.UniversalString => UniversalStringToString(GetAllStringBytes()),
                             Universal.UnrestrictedCharacterString => string.Empty,
                             Universal.BMPString => BMPStringToString(GetAllStringBytes()),
-                            Universal.Date => RestrictedStringToString(value),
-                            Universal.TimeOfDay => RestrictedStringToString(value),
-                            Universal.DateTime => RestrictedStringToString(value),
-                            Universal.Duration => RestrictedStringToString(value),
+                            Universal.Date => DateToString(value),
+                            Universal.TimeOfDay => TimeOfDayToString(value),
+                            Universal.DateTime => DateTimeToString(value),
+                            Universal.Duration => DurationToString(value),
                             Universal.ObjectIdentifierIRI => RestrictedStringToString(value),
                             Universal.RelativeObjectIdentifierIRI => RestrictedStringToString(value),
                             _ => RestrictedStringToString(value)
@@ -479,8 +480,117 @@ namespace Asn1View
             }
             return $"INVALID GeneralizedTime: '{text}'";
         }
+        internal static string TimeToString(ReadOnlySpan<byte> span)
+        {
+            string text = Encoding.ASCII.GetString(span);
+            if (!text.Contains('/') && !text.StartsWith('R') && !text.StartsWith('P')
+            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+            {
+                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
+            }
+            return RestrictedStringToString(span);
+        }
         internal static string UnixTimeToString(long unixTime) =>
             DateTime.UnixEpoch.AddSeconds(unixTime).ToLocalTime().ToString(CultureInfo.CurrentCulture).WrapInParentheses();
+        private static readonly string[] DateFormats =
+        [
+            "yyyyMMdd",
+            "yyyy-MM-dd"
+        ];
+        internal static string DateToString(ReadOnlySpan<byte> span)
+        {
+            string text = Encoding.ASCII.GetString(span);
+            if (DateOnly.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date))
+                return date.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
+            return $"INVALID DATE: '{text}'";
+        }
+        private static readonly string[] TimeOfDayFormats =
+        [
+            "HHmmss",
+            "HHmmss.FFFFFFF",
+            "HHmmss'Z'",
+            "HHmmss.FFFFFFF'Z'",
+            "HHmmsszzz",
+            "HHmmss.FFFFFFFzzz",
+            "HH:mm:ss",
+            "HH:mm:ss.FFFFFFF",
+            "HH:mm:ss'Z'",
+            "HH:mm:ss.FFFFFFF'Z'",
+            "HH:mm:sszzz",
+            "HH:mm:ss.FFFFFFFzzz"
+        ];
+        internal static string TimeOfDayToString(ReadOnlySpan<byte> span)
+        {
+            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
+            if (DateTimeOffset.TryParseExact(text, TimeOfDayFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                return dto.LocalDateTime.ToLongTimeString().WrapInParentheses();
+            return $"INVALID TIME-OF-DAY: '{text}'";
+        }
+        private static readonly string[] DateTimeFormats =
+        [
+            "yyyyMMdd'T'HHmmss",
+            "yyyyMMdd'T'HHmmss.FFFFFFF",
+            "yyyyMMdd'T'HHmmss'Z'",
+            "yyyyMMdd'T'HHmmss.FFFFFFF'Z'",
+            "yyyyMMdd'T'HHmmsszzz",
+            "yyyyMMdd'T'HHmmss.FFFFFFFzzz",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
+            "yyyy-MM-dd'T'HH:mm:sszzz",
+            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"
+        ];
+        internal static string DateTimeToString(ReadOnlySpan<byte> span)
+        {
+            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
+            if (DateTimeOffset.TryParseExact(text, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
+            return $"INVALID DATE-TIME: '{text}'";
+        }
+        internal static string DurationToString(ReadOnlySpan<byte> span)
+        {
+            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
+            if (text.Length < 2 || text[0] != 'P')
+                return $"INVALID DURATION: '{text}'";
+            List<string> parts = [];
+            bool inTime = false;
+            int start = 1;
+            for (int i = 1; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == 'T')
+                {
+                    if (inTime || i != start) return $"INVALID DURATION: '{text}'";
+                    inTime = true;
+                    start = i + 1;
+                }
+                else if (char.IsLetter(c))
+                {
+                    ReadOnlySpan<char> num = text.AsSpan(start, i - start);
+                    if (num.IsEmpty || !double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double val))
+                        return $"INVALID DURATION: '{text}'";
+                    string unit = (inTime, c) switch
+                    {
+                        (false, 'Y') => "Y",    // val == 1 ? "year" : "years",
+                        (false, 'M') => "M",    // val == 1 ? "month" : "months",
+                        (false, 'W') => "W",    // val == 1 ? "week" : "weeks",
+                        (false, 'D') => "D",    // val == 1 ? "day" : "days",
+                        (true, 'H') => "h",     // val == 1 ? "hour" : "hours",
+                        (true, 'M') => "m",     // val == 1 ? "minute" : "minutes",
+                        (true, 'S') => "s",     // val == 1 ? "second" : "seconds",
+                        _ => string.Empty
+                    };
+                    if (unit.Length == 0)
+                        return $"INVALID DURATION: '{text}'";
+                    parts.Add($"{num} {unit}");
+                    start = i + 1;
+                }
+            }
+            return start == text.Length && parts.Count > 0
+                ? string.Join(", ", parts).WrapInParentheses()
+                : $"INVALID DURATION: '{text}'";
+        }
         internal static string UniversalStringToString(ReadOnlySpan<byte> span)
         {
             if (span.Length % 4 != 0)
@@ -538,6 +648,78 @@ namespace Asn1View
         }
         internal static string BooleanToString(ReadOnlySpan<byte> span) => span.Length == 1 ? (span[0] != 0) ? "TRUE" : "FALSE" : "INVALID";
         internal static string IntegerToString(ReadOnlySpan<byte> span) => $"({span.ToBigInteger():R})";
+        internal static string RealToString(ReadOnlySpan<byte> span)
+        {
+            if (span.IsEmpty)                       // +0
+                return "(0)";
+            int offset = 0;
+            byte b = span[offset++];
+            switch (b & 0b1100_0000)
+            {
+                case 0b0000_0000:
+                    return DecimalRealToString(span);
+                case 0b0100_0000:
+                    if (span.Length > 1)
+                        return $"INVALID REAL: '{span.ToHex()}'H";
+                    return b switch
+                    {
+                        0b0100_0000 => "(+∞)",
+                        0b0100_0001 => "(-∞)",
+                        0b0100_0010 => "(NaN)",
+                        0b0100_0011 => "(-0)",
+                        _ => $"INVALID REAL: '{span.ToHex()}'H"
+                    };
+            }
+            if (span.Length < 3)                    // BinaryRealToString
+                return $"INVALID REAL: '{span.ToHex()}'H";
+            bool negative = (b & 0b0100_0000) != 0;
+            int baseF = (b & 0b0011_0000) switch
+            {
+                0b0000_0000 => 1,                   // Base 2:  2^1
+                0b0001_0000 => 3,                   // Base 8:  2^3
+                0b0010_0000 => 4,                   // Base 16: 2^4
+                _ => 0                              // Reserved
+            };
+            if (baseF == 0)
+                return $"INVALID REAL: '{span.ToHex()}'H";
+            int scaleF = (b & 0b0000_1100) >> 2;    // F (0..3)
+            b &= 0b0000_0011;
+            int length = (b == 0b0000_0011) ? span[offset++] : b + 1;
+            if (length == 0 || span.Length <= offset + length)
+                return $"INVALID REAL: '{span.ToHex()}'H";
+            BigInteger exponent = new(span.Slice(offset, length), false, true);
+            BigInteger mantissa = new(span.Slice(offset + length), true, true);
+            if (mantissa.IsZero)
+                return negative ? "(-0)" : "(0)";
+            exponent = exponent * baseF + scaleF;
+            if (mantissa.GetBitLength() <= 53 && int.MinValue <= exponent && exponent <= int.MaxValue)
+            {
+                double d = Math.ScaleB((double)mantissa, (int)exponent);
+                if (negative) d = -d;
+                if (!double.IsInfinity(d))
+                    return d.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
+            }
+            string sign = negative ? "-" : "";
+            return $"({sign}{mantissa}×2{exponent.ToString().ToSuperscript()})";
+        }
+        private static string DecimalRealToString(ReadOnlySpan<byte> span)
+        {
+            if (span[0] is not (1 or 2 or 3) || span.Length < 2)
+                return $"INVALID REAL: '{span.ToHex()}'H";
+            ReadOnlySpan<byte> field = span.Slice(1);
+            Span<char> chars = field.Length <= 128 ? stackalloc char[field.Length] : new char[field.Length];
+            chars = chars.Slice(0, Encoding.ASCII.GetChars(field, chars));
+            chars = chars.TrimStart(' ');
+            chars.Replace(',', '.');
+            if (double.TryParse(chars, NumberStyles.Float, CultureInfo.InvariantCulture, out double result)
+            && !double.IsInfinity(result))
+            {
+                if (result == 0.0)
+                    return BitConverter.DoubleToInt64Bits(result) < 0 ? "(-0)" : "(0)";
+                return result.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
+            }
+            return chars.ToString().WrapInParentheses();
+        }
         internal static string OidToString(ReadOnlySpan<byte> span)
         {
             const ulong ASN_DATA_FREE = 0xFE00000000000000;
@@ -568,6 +750,28 @@ namespace Asn1View
                     oid = [ISO, sid - 40];      // First subidentifier {iso(1)} and second subidentifier
                 else
                     oid = [JOINT, sid - 80];    // First  subidentifier {joint-iso-itu-t(2)} and second subidentifier
+            }
+            return string.Join(".", oid);
+        }
+        internal static string RelativeOidToString(ReadOnlySpan<byte> span)
+        {
+            const ulong ASN_DATA_FREE = 0xFE00000000000000;
+            const byte ASN_LOOP_FLAG = 0x80;
+            const byte ASN_DATA_MASK = 0x7F;
+            const byte ASN_DATA_LSHL = 7;
+            List<ulong> oid = [];
+            int i = 0;
+            while (i < span.Length)
+            {
+                ulong sid = (ulong)(span[i] & ASN_DATA_MASK);
+                while (0 != (span[i++] & ASN_LOOP_FLAG))
+                {
+                    if (i >= span.Length || 0 != (sid & ASN_DATA_FREE))
+                        return $"INVALID Relative Object Identifier: '{span.ToHex()}'H";
+                    sid <<= ASN_DATA_LSHL;
+                    sid += (ulong)(span[i] & ASN_DATA_MASK);
+                }
+                oid.Add(sid);
             }
             return string.Join(".", oid);
         }
