@@ -57,7 +57,7 @@ Vollständige Unterstützung der ASN.1-Basistypen nach ITU-T X.680 (u. a. `EXTER
 
 Um die technische Architektur und Code-Qualität bereits vor der vollständigen Open-Source-Freigabe transparent zu machen, enthält dieses Repository einen Auszug aus dem Kern des ASN.1-Dekoders:
 
-* **[`Asn.cs`](src/Asn.cs):** Eigenständiger, rekursiver BER/CER/DER-Decoder (`Decode()`) nach ITU-T X.680/X.690 mit Eltern-Kind-Referenzen, Unterstützung von *Indefinite Length Encoding* und segmentierten Strings (`GetAllStringBytes()`), Zeitformat-Parsing (`UTCTime` / `GeneralizedTime`), transaktionaler Validierung verschachtelter In-Band-Strukturen, sowie strukturierter Typ- und Wertaufbereitung (`Type`, `Value`). Weitergehende Details wie Bezeichner (`name ::=`) und Kommentare (`-- …`) werden erst in einer partiellen Asn-Klasse durch die Recognizer-Factory aufgefüllt.
+* **[`Asn.cs`](src/Asn.cs):** Eigenständiger, rekursiver BER/CER/DER-Decoder (`Decode()`) nach ITU-T X.680/X.690 mit Eltern-Kind-Referenzen, Unterstützung von *Indefinite Length Encoding* und segmentierten Strings (`GetAllStringBytes()`), Parsing sämtlicher 35 Universal-Typen (inklusive `REAL`, `RELATIVE-OID` und ISO-8601-Zeitformaten (`UTCTime`, `GeneralizedTime`, `DATE`, `TIME-OF-DAY`, `DATE-TIME`, `DURATION`), transaktionaler Validierung verschachtelter In-Band-Strukturen, sowie strukturierter Typ- und Wertaufbereitung (`Type`, `Value`). Weitergehende Details wie Bezeichner (`name ::=`) und Kommentare (`-- …`) werden erst in einer partiellen Asn-Klasse durch die Recognizer-Factory aufgefüllt.
 
 * **[`Extensions.cs`](src/Extensions.cs):** Performante Hilfsmethoden für speichereffiziente Byte- und String-Verarbeitung (`ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `string.Create`, `FrozenSet`, `StringBuilder`), stackbasiertes TreeView-Handling und Farbraum-Berechnungen für den Dunkelmodus.
 
@@ -75,8 +75,10 @@ Um die technische Architektur und Code-Qualität bereits vor der vollständigen 
 ## Geplante Weiterentwicklung (Förderzeitraum)
 
 Im Rahmen der Prototype-Fund-Förderung soll der Prototyp zu einem vollständigen Werkzeug ausgebaut werden:
-- [ ] **Vervollständigung des syntaktischen Modus (`Syntactic`):** Vollständige Formatierung aller 35 ASN.1 Universal Tags inklusive Struktur- und erforderlichen Längeninformationen und inplace Moduswechsel
-- [ ] **Ausbau des semantischen Modus (`Semantic`):** Anpassung an Notations-Standard, umfassende Schema-Datenbank und individualisierte Zeilenkommentare (`-- …`) für alle gängigen X.509-, PKCS-, CMS-, eIDAS-, TSE-Standards und ihrer Unterelemente
+
+- [ ] **Vervollständigung des syntaktischen Modus (`Syntactic`):** Ausbau der eigenständigen UI-Ansicht für die rein syntaktische Darstellung (inklusive expliziter Struktur- und erforderlicher Längenangaben,  impliziter/expliziter Context-Tags sowie verzögerungsfreiem In-Place-Moduswechsel)
+- [ ] **Ausbau des semantischen Modus (`Semantic`):** Anpassung an den Notations-Standard sowie Orientierungshilfen durch farbliche Zuordnung syntaktischer und semantischer Regeln
+- [ ] **Vervollständigung der Recognizer-Engine:** Erweiterung der Struktur-Recognizer sowie Aufbau einer umfassenden Schema-Datenbank (in Zusammenarbeit mit [CeHase/ASN1Viewer](https://github.com/CeHase/ASN1Viewer)) für notationskonforme Darstellung und individualisierte Zeilenkommentare (`-- …`) aller gängigen X.509-, PKCS-, CMS-, eIDAS- und BSI-Standards sowie ihrer Unterelemente
 - [ ] **Vertrauensstellung:** Visuelle Kenntlichmachung der Prüfung gefundener Zertifikatsketten und ihres Typs (Root/Sub/End)
 - [ ] **Synchronisierte Hex-/Byte-Ansicht:** Direktes Nachvollziehen von Offsets und Längen im Rohdatenstrom
 - [ ] **Erweiterte Dokumenten- & Container-Analyse:** Vertiefte Auswertung komplexer PDF-Signaturen und verschachtelter E-Mail-Anhänge, sowie Ausbau der Drag & Drop-Funktionalität
