@@ -4,9 +4,6 @@
 
 using System.Collections.Frozen;
 using System.Globalization;
-using System.Numerics;
-using System.Text;
-using static System.Math;
 
 namespace Asn1View
 {
@@ -81,7 +78,6 @@ namespace Asn1View
         private readonly List<Asn> _asns = [];
         private Asn? _parent;
         private string? _type;
-        private string? _value;
         internal Class Class
         {
             get => _class;
@@ -109,10 +105,10 @@ namespace Asn1View
             ushort lengthLength,
             int offset)
         {
-            internal ReadOnlyMemory<byte> Tlv => tlv;
-            internal ReadOnlyMemory<byte> Tag => tlv[..tagLength];
-            internal ReadOnlyMemory<byte> Length => tlv.Slice(tagLength, lengthLength);
-            internal ReadOnlyMemory<byte> Value => tlv[(tagLength + lengthLength)..];
+            internal ReadOnlySpan<byte> Tlv => tlv.Span;
+            internal ReadOnlySpan<byte> Tag => tlv.Span[..tagLength];
+            internal ReadOnlySpan<byte> Length => tlv.Span.Slice(tagLength, lengthLength);
+            internal ReadOnlySpan<byte> Value => tlv.Span[(tagLength + lengthLength)..];
             internal int Offset => offset;
         };
         internal List<Asn> Asns
@@ -129,16 +125,15 @@ namespace Asn1View
             {
                 if (_type is null)
                 {
-                    ReadOnlySpan<byte> value = _raw.Value.Span;
                     _type = _class switch
                     {
                         Class.Universal => (Universal)_tag switch
                         {
                             Universal.EndOfContents => "End Of Contents",
                             Universal.Boolean => "BOOLEAN",
-                            Universal.Integer => $"INTEGER{value.ToBigInteger().GetBitLength().ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
-                            Universal.BitString => $"BIT STRING{BitStringLength(GetAllStringBytes()).ToString().ToSuperscript()}",
-                            Universal.OctetString => $"OCTET STRING{GetAllStringBytes().Length.ToString().ToSuperscript()}",
+                            Universal.Integer => $"INTEGER{_raw.Value.ToBigInteger().GetBitLength().ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
+                            Universal.BitString => $"BIT STRING{BitStringLength(ValueOctets).ToString().ToSuperscript()}",
+                            Universal.OctetString => $"OCTET STRING{ValueOctets.Length.ToString().ToSuperscript()}",
                             Universal.Null => "NULL",
                             Universal.ObjectIdentifier => "OBJECT IDENTIFIER",
                             Universal.ObjectDescriptor => "ObjectDescriptor",
@@ -171,95 +166,23 @@ namespace Asn1View
                             Universal.Duration => "DURATION",
                             Universal.ObjectIdentifierIRI => "OID-IRI",
                             Universal.RelativeObjectIdentifierIRI => "RELATIVE-OID-IRI",
-                            _ => string.Format($"[UNIVERSAL {Tag}]")
+                            _ => $"[UNIVERSAL {Tag}]"
                         },
-                        Class.Application => string.Format($"[APPLICATION {Tag}]"),
+                        Class.Application => $"[APPLICATION {Tag}]",
                         Class.Context => _form switch
                         {
-                            Form.Primitive => string.Format($"[{Tag}] IMPLICIT{value.Length.ToString().ToSuperscript()}"),
-                            Form.Constructed or Form.Indefinite => string.Format($"[{Tag}] EXPLICIT"),
-                            _ => string.Format($"[CONTEXT {Tag}]")
+                            Form.Primitive => $"[{Tag}] IMPLICIT{_raw.Value.Length.ToString().ToSuperscript()}",
+                            Form.Constructed or 
+                            Form.Indefinite => $"[{Tag}] EXPLICIT",
+                            _ => $"[CONTEXT {Tag}]"
                         },
-                        Class.Private => string.Format($"[PRIVATE {Tag}]"),
+                        Class.Private => $"[PRIVATE {Tag}]",
                         _ => string.Empty
                     };
                 }
                 return _type;
             }
             set => _type = value;
-        }
-        internal string Value
-        {
-            get
-            {
-                if (_value is null)
-                {
-                    if (_raw.Tlv.IsEmpty)
-                    {
-                        return _value = string.Empty;
-                    }
-                    ReadOnlySpan<byte> value = _raw.Value.Span;
-                    _value = _class switch
-                    {
-                        Class.Universal => (Universal)_tag switch
-                        {
-                            Universal.EndOfContents => string.Empty,
-                            Universal.Boolean => BooleanToString(value),
-                            Universal.Integer => IntegerToString(value),
-                            Universal.BitString => BitStringToString(GetAllStringBytes()),
-                            Universal.OctetString => OctetsToString(GetAllStringBytes()),
-                            Universal.Null => string.Empty,
-                            Universal.ObjectIdentifier => OidToString(value),
-                            Universal.ObjectDescriptor => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.External => string.Empty,
-                            Universal.Real => RealToString(value),
-                            Universal.Enumerated => IntegerToString(value),
-                            Universal.Embedded => string.Empty,
-                            Universal.UTF8String => UTF8StringToString(GetAllStringBytes()),
-                            Universal.RelativeObjectIdentifier => RelativeOidToString(value),
-                            Universal.Time => TimeToString(value),
-                            Universal.Sequence => string.Empty,
-                            Universal.Set => string.Empty,
-                            Universal.NumericString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.PrintableString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.T61String => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.VideotexString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.IA5String => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.UtcTime => UtcTimeToString(GetAllStringBytes()),
-                            Universal.GeneralizedTime => GeneralizedTimeToString(GetAllStringBytes()),
-                            Universal.GraphicString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.VisibleString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.GeneralString => RestrictedStringToString(GetAllStringBytes()),
-                            Universal.UniversalString => UniversalStringToString(GetAllStringBytes()),
-                            Universal.UnrestrictedCharacterString => string.Empty,
-                            Universal.BMPString => BMPStringToString(GetAllStringBytes()),
-                            Universal.Date => DateToString(value),
-                            Universal.TimeOfDay => TimeOfDayToString(value),
-                            Universal.DateTime => DateTimeToString(value),
-                            Universal.Duration => DurationToString(value),
-                            Universal.ObjectIdentifierIRI => RestrictedStringToString(value),
-                            Universal.RelativeObjectIdentifierIRI => RestrictedStringToString(value),
-                            _ => RestrictedStringToString(value)
-                        },
-                        Class.Application => RestrictedStringToString(value),
-                        Class.Context => _form switch
-                        {
-                            Form.Primitive => OctetsToString(value),
-                            Form.Constructed or Form.Indefinite => string.Empty,
-                            _ => string.Empty
-                        },
-                        Class.Private => _form switch
-                        {
-                            Form.Primitive => RestrictedStringToString(value),
-                            Form.Constructed or Form.Indefinite => string.Empty,
-                            _ => string.Empty
-                        },
-                        _ => string.Empty
-                    };
-                }
-                return _value;
-            }
-            set => _value = value;
         }
         internal int AsnsTotalCount // => _asns.Count + _asns.Sum(asn => asn.TotalAsnCount); // Annotation: 25% slower
         {
@@ -273,6 +196,11 @@ namespace Asn1View
                 return count;
             }
         }
+        internal ReadOnlySpan<byte> ValueOctets =>
+            _form != Form.Primitive && _class == Class.Universal && UniversalStringTypes.Contains((Universal)_tag)
+            ? AllValueOctets((Universal)_tag) : _raw.Value;
+        internal ReadOnlySpan<byte> ValueOctetsAs(Universal universal) =>
+            _form == Form.Primitive ? _raw.Value : AllValueOctets(universal);
         internal bool IsConstructed =>
             Form.Constructed == _form || Form.Indefinite == _form;
         internal bool Is(Class @class, Form form, uint tag) =>
@@ -297,21 +225,50 @@ namespace Asn1View
         {
             if (_class != Class.Universal)
                 return false;
-            if (StrictlyPrimitiveTags.Contains((Universal)_tag))
+            if (UniversalPrimitiveTypes.Contains((Universal)_tag))
                 return _form == Form.Primitive;
-            if (StrictlyConstructedTags.Contains((Universal)_tag))
+            if (UniversalConstructedTypes.Contains((Universal)_tag))
                 return _form == Form.Constructed || _form == Form.Indefinite;
             return true;
         }
-        private static readonly FrozenSet<Universal> StrictlyPrimitiveTags =
+        private static readonly FrozenSet<Universal> UniversalPrimitiveTypes =
         [
-            Universal.EndOfContents, Universal.Boolean, Universal.Integer,
-            Universal.Null, Universal.ObjectIdentifier, Universal.Real,
-            Universal.Enumerated, Universal.RelativeObjectIdentifier, Universal.Time,
-            Universal.Date, Universal.TimeOfDay, Universal.DateTime, Universal.Duration,
-            Universal.ObjectIdentifierIRI, Universal.RelativeObjectIdentifierIRI
+            Universal.EndOfContents,
+            Universal.Boolean,
+            Universal.Integer,
+            Universal.Null,
+            Universal.ObjectIdentifier,
+            Universal.Real,
+            Universal.Enumerated,
+            Universal.RelativeObjectIdentifier,
+            Universal.Time,
+            Universal.Date,
+            Universal.TimeOfDay,
+            Universal.DateTime,
+            Universal.Duration,
+            Universal.ObjectIdentifierIRI,
+            Universal.RelativeObjectIdentifierIRI
         ];
-        private static readonly FrozenSet<Universal> StrictlyConstructedTags =
+        private static readonly FrozenSet<Universal> UniversalStringTypes =
+        [
+            Universal.BitString,
+            Universal.OctetString,
+            Universal.ObjectDescriptor,
+            Universal.UTF8String,
+            Universal.NumericString,
+            Universal.PrintableString,
+            Universal.T61String,
+            Universal.VideotexString,
+            Universal.IA5String,
+            Universal.UtcTime,
+            Universal.GeneralizedTime,
+            Universal.GraphicString,
+            Universal.VisibleString,
+            Universal.GeneralString,
+            Universal.UniversalString,
+            Universal.BMPString
+        ];
+        private static readonly FrozenSet<Universal> UniversalConstructedTypes =
         [
             Universal.External,
             Universal.Embedded,
@@ -335,7 +292,7 @@ namespace Asn1View
         private void Decode(byte[] octets, ref int offset, ref int length, Asn? parent)
         {
             int tlvOffset = offset;
-            length = Min(length, octets.Length - offset);
+            if (length > octets.Length - offset) length = octets.Length - offset;
             Item item = new(octets, ref offset, ref length);
             if (item.Valid)
             {
@@ -365,7 +322,7 @@ namespace Asn1View
                         Asn asn = new(octets, ref item.ValueOffset, ref item.ValueLength, this);
                         if (item.ValueOffset <= startValueOffset
                         || asn.Class == Class.invalid
-                        || asn.Universal == Universal.EndOfContents && 0 < item.ValueLength
+                        || asn.Universal == Universal.EndOfContents && item.ValueLength > 0
                         || asn.IsConstructed && asn.Asns.Count == 0 && !asn.Raw.Value.IsEmpty)
                         {
                             Asns.Clear();
@@ -388,25 +345,22 @@ namespace Asn1View
             _asns.Add(asn);
             asn._parent = this;
         }
-        internal ReadOnlySpan<byte> GetAllStringBytes() => GetAllStringBytes((Universal)_tag);
-        internal ReadOnlySpan<byte> GetAllStringBytes(Universal universal)
+        private byte[] AllValueOctets(Universal universal)
         {
-            if (_form == Form.Primitive)
-                return _raw.Value.Span;
-            byte unusedBits = 0;
             using MemoryStream ms = new();
-            AppendAllChildren(universal, ms, ref unusedBits);
+            byte unusedBits = 0;
             if (universal == Universal.BitString)
             {
-                byte[] bytes = new byte[1 + ms.Length];
+                ms.WriteByte(0);
+                AppendChildValueOctets(universal, ms, ref unusedBits);
+                byte[] bytes = ms.ToArray();
                 bytes[0] = unusedBits;
-                ms.Position = 0;
-                ms.ReadExactly(bytes.AsSpan(1));
                 return bytes;
             }
+            AppendChildValueOctets(universal, ms, ref unusedBits);
             return ms.ToArray();
         }
-        private void AppendAllChildren(Universal universal, MemoryStream ms, ref byte unusedBits)
+        private void AppendChildValueOctets(Universal universal, MemoryStream ms, ref byte unusedBits)
         {
             foreach (Asn child in _asns)
             {
@@ -414,367 +368,25 @@ namespace Asn1View
                 {
                     if (child.Form == Form.Primitive)
                     {
-                        ReadOnlySpan<byte> raw = child.Raw.Value.Span;
-                        if (universal == Universal.BitString && raw.Length > 0)
+                        ReadOnlySpan<byte> octets = child.Raw.Value;
+                        if (universal == Universal.BitString && octets.Length > 0)
                         {
-                            unusedBits = raw[0];
-                            ms.Write(raw[1..]);
+                            unusedBits = octets[0];
+                            ms.Write(octets[1..]);
                         }
                         else
                         {
-                            ms.Write(raw);
+                            ms.Write(octets);
                         }
                     }
                     else
                     {
-                        child.AppendAllChildren(universal, ms, ref unusedBits);
+                        child.AppendChildValueOctets(universal, ms, ref unusedBits);
                     }
                 }
             }
         }
-        private static readonly CultureInfo AsnTimeCulture = CreateAsnTimeCulture();
-        private static CultureInfo CreateAsnTimeCulture()
-        {
-            CultureInfo culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
-            culture.Calendar.TwoDigitYearMax = 2049; // RFC 5280: 50..49 => 1950....2049
-            return culture;
-        }
-        private static readonly string[] UtcTimeFormats =
-        [
-            "yyMMddHHmmss'Z'",
-            "yyMMddHHmm'Z'",
-            "yyMMddHHmmsszzz",
-            "yyMMddHHmmzzz",
-            "yyMMddHHmmss",
-            "yyMMddHHmm"
-        ];
-        internal static string UtcTimeToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span);
-            if (DateTimeOffset.TryParseExact(text, UtcTimeFormats, AsnTimeCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
-            {
-                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-            }
-            return $"INVALID UTCTime: '{text}'";
-        }
-        private static readonly string[] GeneralizedTimeFormats =
-        [
-            "yyyyMMddHHmmss'Z'",
-            "yyyyMMddHHmmss.FFFFFFF'Z'",
-            "yyyyMMddHHmm'Z'",
-            "yyyyMMddHH'Z'",
-            "yyyyMMddHHmmsszzz",
-            "yyyyMMddHHmmss.FFFFFFFzzz",
-            "yyyyMMddHHmmzzz",
-            "yyyyMMddHHmmss",
-            "yyyyMMddHHmmss.FFFFFFF",
-            "yyyyMMddHHmm",
-            "yyyyMMddHH"
-        ];
-        internal static string GeneralizedTimeToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
-            if (DateTimeOffset.TryParseExact(text, GeneralizedTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
-            {
-                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-            }
-            return $"INVALID GeneralizedTime: '{text}'";
-        }
-        internal static string TimeToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span);
-            if (!text.Contains('/') && !text.StartsWith('R') && !text.StartsWith('P')
-            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
-            {
-                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-            }
-            return RestrictedStringToString(span);
-        }
-        internal static string UnixTimeToString(long unixTime) =>
-            DateTime.UnixEpoch.AddSeconds(unixTime).ToLocalTime().ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-        private static readonly string[] DateFormats =
-        [
-            "yyyyMMdd",
-            "yyyy-MM-dd"
-        ];
-        internal static string DateToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span);
-            if (DateOnly.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date))
-                return date.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-            return $"INVALID DATE: '{text}'";
-        }
-        private static readonly string[] TimeOfDayFormats =
-        [
-            "HHmmss",
-            "HHmmss.FFFFFFF",
-            "HHmmss'Z'",
-            "HHmmss.FFFFFFF'Z'",
-            "HHmmsszzz",
-            "HHmmss.FFFFFFFzzz",
-            "HH:mm:ss",
-            "HH:mm:ss.FFFFFFF",
-            "HH:mm:ss'Z'",
-            "HH:mm:ss.FFFFFFF'Z'",
-            "HH:mm:sszzz",
-            "HH:mm:ss.FFFFFFFzzz"
-        ];
-        internal static string TimeOfDayToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
-            if (DateTimeOffset.TryParseExact(text, TimeOfDayFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
-                return dto.LocalDateTime.ToLongTimeString().WrapInParentheses();
-            return $"INVALID TIME-OF-DAY: '{text}'";
-        }
-        private static readonly string[] DateTimeFormats =
-        [
-            "yyyyMMdd'T'HHmmss",
-            "yyyyMMdd'T'HHmmss.FFFFFFF",
-            "yyyyMMdd'T'HHmmss'Z'",
-            "yyyyMMdd'T'HHmmss.FFFFFFF'Z'",
-            "yyyyMMdd'T'HHmmsszzz",
-            "yyyyMMdd'T'HHmmss.FFFFFFFzzz",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",
-            "yyyy-MM-dd'T'HH:mm:sszzz",
-            "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"
-        ];
-        internal static string DateTimeToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
-            if (DateTimeOffset.TryParseExact(text, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
-                return dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses();
-            return $"INVALID DATE-TIME: '{text}'";
-        }
-        internal static string DurationToString(ReadOnlySpan<byte> span)
-        {
-            string text = Encoding.ASCII.GetString(span).Replace(',', '.');
-            if (text.Length < 2 || text[0] != 'P')
-                return $"INVALID DURATION: '{text}'";
-            List<string> parts = [];
-            bool inTime = false;
-            int start = 1;
-            for (int i = 1; i < text.Length; i++)
-            {
-                char c = text[i];
-                if (c == 'T')
-                {
-                    if (inTime || i != start) return $"INVALID DURATION: '{text}'";
-                    inTime = true;
-                    start = i + 1;
-                }
-                else if (char.IsLetter(c))
-                {
-                    ReadOnlySpan<char> num = text.AsSpan(start, i - start);
-                    if (num.IsEmpty || !double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double val))
-                        return $"INVALID DURATION: '{text}'";
-                    string unit = (inTime, c) switch
-                    {
-                        (false, 'Y') => "Y",    // val == 1 ? "year" : "years",
-                        (false, 'M') => "M",    // val == 1 ? "month" : "months",
-                        (false, 'W') => "W",    // val == 1 ? "week" : "weeks",
-                        (false, 'D') => "D",    // val == 1 ? "day" : "days",
-                        (true, 'H') => "h",     // val == 1 ? "hour" : "hours",
-                        (true, 'M') => "m",     // val == 1 ? "minute" : "minutes",
-                        (true, 'S') => "s",     // val == 1 ? "second" : "seconds",
-                        _ => string.Empty
-                    };
-                    if (unit.Length == 0)
-                        return $"INVALID DURATION: '{text}'";
-                    parts.Add($"{num} {unit}");
-                    start = i + 1;
-                }
-            }
-            return start == text.Length && parts.Count > 0
-                ? string.Join(", ", parts).WrapInParentheses()
-                : $"INVALID DURATION: '{text}'";
-        }
-        internal static string UniversalStringToString(ReadOnlySpan<byte> span)
-        {
-            if (span.Length % 4 != 0)
-                return $"INVALID UniversalString: '{span.ToHex()}'H";
-            try
-            {
-                return $"\"{Encoding.GetEncoding(12001).GetString(span)}\"";
-            }
-            catch (ArgumentException)
-            {
-                return $"INVALID UniversalString: '{span.ToHex()}'H";
-            }
-        }
-        internal static string BMPStringToString(ReadOnlySpan<byte> span)
-        {
-            if (span.Length % 2 != 0)
-                return $"INVALID BMPString: '{span.ToHex()}'H";
-            try
-            {
-                return $"\"{Encoding.BigEndianUnicode.GetString(span)}\"";
-            }
-            catch (ArgumentException)
-            {
-                return $"INVALID BMPString: '{span.ToHex()}'H";
-            }
-        }
-        internal static string UTF8StringToString(ReadOnlySpan<byte> span) => $"\"{Encoding.UTF8.GetString(span)}\"";
-        internal static string RestrictedStringToString(ReadOnlySpan<byte> span) => $"\"{Encoding.Latin1.GetString(span)}\"";
-        internal static string OctetsToString(ReadOnlySpan<byte> span) =>
-               span.Length == 1 && span[0] == 0x00 ? "FALSE"
-             : span.Length == 1 && span[0] == 0xFF ? "TRUE"
-             : span.All(b => 31 < b && b < 128) ? RestrictedStringToString(span)
-             : $"'{span.ToHex()}'H";
-        private static int BitStringLength(ReadOnlySpan<byte> span) => span.Length < 2 || span[0] > 7 ? 0 : 8 * (span.Length - 1) - span[0];
-        internal static string BitStringToString(ReadOnlySpan<byte> span)
-        {
-            int length = BitStringLength(span);
-            if (length == 0)
-            {
-                if (span.Length < 1 || span[0] > 7 || (span.Length == 1 && span[0] != 0))
-                    return $"INVALID BIT STRING: '{span.ToHex()}'H";
-                return "''B";
-            }
-            Span<byte> bits = new byte[3 + length];
-            int i, n, b = 0;
-            bits[b++] = (byte)'\'';
-            for (i = 1; i < span.Length - 1; i++)
-                for (n = 7; n >= 0; n--)
-                    bits[b++] = (byte)('0' + (1 & (span[i] >> n)));
-            for (n = 7; n >= span[0]; n--)
-                bits[b++] = (byte)('0' + (1 & (span[i] >> n)));
-            bits[b++] = (byte)'\'';
-            bits[b++] = (byte)'B';
-            return Encoding.ASCII.GetString(bits);
-        }
-        internal static string BooleanToString(ReadOnlySpan<byte> span) => span.Length == 1 ? (span[0] != 0) ? "TRUE" : "FALSE" : "INVALID";
-        internal static string IntegerToString(ReadOnlySpan<byte> span) => $"({span.ToBigInteger():R})";
-        internal static string RealToString(ReadOnlySpan<byte> span)
-        {
-            if (span.IsEmpty)                       // +0
-                return "(0)";
-            int offset = 0;
-            byte b = span[offset++];
-            switch (b & 0b1100_0000)
-            {
-                case 0b0000_0000:
-                    return DecimalRealToString(span);
-                case 0b0100_0000:
-                    if (span.Length > 1)
-                        return $"INVALID REAL: '{span.ToHex()}'H";
-                    return b switch
-                    {
-                        0b0100_0000 => "(+∞)",
-                        0b0100_0001 => "(-∞)",
-                        0b0100_0010 => "(NaN)",
-                        0b0100_0011 => "(-0)",
-                        _ => $"INVALID REAL: '{span.ToHex()}'H"
-                    };
-            }
-            if (span.Length < 3)                    // BinaryRealToString
-                return $"INVALID REAL: '{span.ToHex()}'H";
-            bool negative = (b & 0b0100_0000) != 0;
-            int baseF = (b & 0b0011_0000) switch
-            {
-                0b0000_0000 => 1,                   // Base 2:  2^1
-                0b0001_0000 => 3,                   // Base 8:  2^3
-                0b0010_0000 => 4,                   // Base 16: 2^4
-                _ => 0                              // Reserved
-            };
-            if (baseF == 0)
-                return $"INVALID REAL: '{span.ToHex()}'H";
-            int scaleF = (b & 0b0000_1100) >> 2;    // F (0..3)
-            b &= 0b0000_0011;
-            int length = (b == 0b0000_0011) ? span[offset++] : b + 1;
-            if (length == 0 || span.Length <= offset + length)
-                return $"INVALID REAL: '{span.ToHex()}'H";
-            BigInteger exponent = new(span.Slice(offset, length), false, true);
-            BigInteger mantissa = new(span.Slice(offset + length), true, true);
-            if (mantissa.IsZero)
-                return negative ? "(-0)" : "(0)";
-            exponent = exponent * baseF + scaleF;
-            if (mantissa.GetBitLength() <= 53 && int.MinValue <= exponent && exponent <= int.MaxValue)
-            {
-                double d = Math.ScaleB((double)mantissa, (int)exponent);
-                if (negative) d = -d;
-                if (!double.IsInfinity(d))
-                    return d.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
-            }
-            string sign = negative ? "-" : "";
-            return $"({sign}{mantissa}×2{exponent.ToString().ToSuperscript()})";
-        }
-        private static string DecimalRealToString(ReadOnlySpan<byte> span)
-        {
-            if (span[0] is not (1 or 2 or 3) || span.Length < 2)
-                return $"INVALID REAL: '{span.ToHex()}'H";
-            ReadOnlySpan<byte> field = span.Slice(1);
-            Span<char> chars = field.Length <= 128 ? stackalloc char[field.Length] : new char[field.Length];
-            chars = chars.Slice(0, Encoding.ASCII.GetChars(field, chars));
-            chars = chars.TrimStart(' ');
-            chars.Replace(',', '.');
-            if (double.TryParse(chars, NumberStyles.Float, CultureInfo.InvariantCulture, out double result)
-            && !double.IsInfinity(result))
-            {
-                if (result == 0.0)
-                    return BitConverter.DoubleToInt64Bits(result) < 0 ? "(-0)" : "(0)";
-                return result.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
-            }
-            return chars.ToString().WrapInParentheses();
-        }
-        internal static string OidToString(ReadOnlySpan<byte> span)
-        {
-            const ulong ASN_DATA_FREE = 0xFE00000000000000;
-            const byte ASN_LOOP_FLAG = 0x80;
-            const byte ASN_DATA_MASK = 0x7F;
-            const byte ASN_DATA_LSHL = 7;
-            const byte CCITT = 0;
-            const byte ISO = 1;
-            const byte JOINT = 2;
-            List<ulong> oid = [];
-            ulong sid;
-            int i = 0;
-            while (i < span.Length)
-            {
-                sid = (ulong)(span[i] & ASN_DATA_MASK);        // Load first subidentifier octet
-                while (0 != (span[i++] & ASN_LOOP_FLAG))
-                {
-                    if (i >= span.Length || 0 != (sid & ASN_DATA_FREE))
-                        return $"INVALID Object Identifier: '{span.ToHex()}'H";
-                    sid <<= ASN_DATA_LSHL;
-                    sid += (ulong)(span[i] & ASN_DATA_MASK);   // Load ext. subidentifier octets
-                }
-                if (0 < oid.Count)
-                    oid.Add(sid);               // Third and above subidentifiers
-                else if (sid < 40)
-                    oid = [CCITT, sid];         // First subidentifier {itu-t(0)} and second subidentifier
-                else if (sid < 80)
-                    oid = [ISO, sid - 40];      // First subidentifier {iso(1)} and second subidentifier
-                else
-                    oid = [JOINT, sid - 80];    // First  subidentifier {joint-iso-itu-t(2)} and second subidentifier
-            }
-            return string.Join(".", oid);
-        }
-        internal static string RelativeOidToString(ReadOnlySpan<byte> span)
-        {
-            const ulong ASN_DATA_FREE = 0xFE00000000000000;
-            const byte ASN_LOOP_FLAG = 0x80;
-            const byte ASN_DATA_MASK = 0x7F;
-            const byte ASN_DATA_LSHL = 7;
-            List<ulong> oid = [];
-            int i = 0;
-            while (i < span.Length)
-            {
-                ulong sid = (ulong)(span[i] & ASN_DATA_MASK);
-                while (0 != (span[i++] & ASN_LOOP_FLAG))
-                {
-                    if (i >= span.Length || 0 != (sid & ASN_DATA_FREE))
-                        return $"INVALID Relative Object Identifier: '{span.ToHex()}'H";
-                    sid <<= ASN_DATA_LSHL;
-                    sid += (ulong)(span[i] & ASN_DATA_MASK);
-                }
-                oid.Add(sid);
-            }
-            return string.Join(".", oid);
-        }
+        private static int BitStringLength(ReadOnlySpan<byte> octets) => octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
         private record struct Item
         {
             private readonly bool _valid;
@@ -816,7 +428,7 @@ namespace Asn1View
                 const uint ASN_TAGX_FREE = 0x01FFFFFF;
                 const uint ASN_LENX_FREE = 0x007FFFFF;
                 int i, c;
-                int ttlLen = Min(offset + length, octets.Length);
+                int ttlLen = (octets.Length < offset + length) ? octets.Length : offset + length;
                 ValueOffset = offset;
                 if (ttlLen < ValueOffset + 2)
                     return;
@@ -877,12 +489,12 @@ namespace Asn1View
                 {
                     if (_form == Form.Primitive)
                     {
-                        if (StrictlyConstructedTags.Contains((Universal)_tag)
+                        if (UniversalConstructedTypes.Contains((Universal)_tag)
                         || ((Universal)_tag == Universal.Null && ValueLength != 0)
                         || ((Universal)_tag == Universal.Boolean && ValueLength != 1))
                             return;
                     }
-                    else if (StrictlyPrimitiveTags.Contains((Universal)_tag))
+                    else if (UniversalPrimitiveTypes.Contains((Universal)_tag))
                         return;
                 }
                 offset = ValueOffset + ValueLength;
