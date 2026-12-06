@@ -1,0 +1,23 @@
+name: Track Repository Traffic
+
+on:
+  schedule:
+    # Läuft jeden Tag um 02:00 Uhr UTC (vor Ablauf der 14-Tage-Frist)
+    - cron: '0 2 * * *'
+  # Ermöglicht dir, die Action jederzeit manuell zu testen
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  track-traffic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and Archive Traffic Data
+        uses: ameyachopade/gitlytics-github-traffic-automation@v1.2.0
+        with:
+          gh_token: ${{ secrets.TRAFFIC_TOKEN }}
