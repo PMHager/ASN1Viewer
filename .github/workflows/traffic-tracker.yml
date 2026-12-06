@@ -18,19 +18,15 @@ jobs:
         run: |
           gh api "repos/${{ github.repository }}/traffic/views" > /tmp/traffic_raw.json
 
-      - name: Checkout or Create traffic-data Branch
-        uses: actions/checkout@v6
-        with:
-          ref: traffic-data
-          fetch-depth: 1
-        continue-on-error: true
-
-      - name: Initialize Branch if Missing
+      - name: Checkout or Initialize traffic-data Branch
         run: |
-          if [ ! -d ".git" ]; then
+          REPO_URL="https://x-access-token:${{ github.token }}@https://github.com{{ github.repository }}.git"
+          if git ls-remote --exit-code --heads "$REPO_URL" traffic-data >/dev/null 2>&1; then
+            git clone --depth 1 --branch traffic-data "$REPO_URL" .
+          else
             git init
-            git checkout -b traffic-data
-            git remote add origin "https://x-access-token:${{ github.token }}@https://github.com{{ github.repository }}.git"
+            git checkout --orphan traffic-data
+            git remote add origin "$REPO_URL"
           fi
 
       - name: Update views.csv
