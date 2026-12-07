@@ -16,61 +16,53 @@ namespace Asn1View
         {
             get
             {
-                if (_value is null)
+                return _value ??= _class switch
                 {
-                    if (_raw.Tlv.IsEmpty)
+                    Class.Universal => (Universal)_tag switch
                     {
-                        return _value = string.Empty;
-                    }
-                    _value = _class switch
-                    {
-                        Class.Universal => (Universal)_tag switch
-                        {
-                            Universal.EndOfContents => string.Empty,
-                            Universal.Boolean => DecodeBoolean(ValueOctets),
-                            Universal.Integer => DecodeInteger(ValueOctets),
-                            Universal.BitString => DecodeBitString(ValueOctets),
-                            Universal.OctetString => DecodeOctetString(ValueOctets),
-                            Universal.Null => string.Empty,
-                            Universal.ObjectIdentifier => DecodeObjectIdentifier(ValueOctets),
-                            Universal.ObjectDescriptor => DecodeRestrictedString(ValueOctets),
-                            Universal.External => string.Empty,
-                            Universal.Real => DecodeReal(ValueOctets),
-                            Universal.Enumerated => DecodeInteger(ValueOctets),
-                            Universal.Embedded => string.Empty,
-                            Universal.UTF8String => DecodeUTF8String(ValueOctets),
-                            Universal.RelativeObjectIdentifier => DecodeRelativeObjectIdentifier(ValueOctets),
-                            Universal.Time => DecodeTime(ValueOctets),
-                            Universal.Sequence => string.Empty,
-                            Universal.Set => string.Empty,
-                            Universal.NumericString => DecodeNumericString(ValueOctets),
-                            Universal.PrintableString => DecodePrintableString(ValueOctets),
-                            Universal.T61String => DecodeRestrictedString(ValueOctets),
-                            Universal.VideotexString => DecodeRestrictedString(ValueOctets),
-                            Universal.IA5String => DecodeIA5String(ValueOctets),
-                            Universal.UtcTime => DecodeUtcTime(ValueOctets),
-                            Universal.GeneralizedTime => DecodeGeneralizedTime(ValueOctets),
-                            Universal.GraphicString => DecodeRestrictedString(ValueOctets),
-                            Universal.VisibleString => DecodeVisibleString(ValueOctets),
-                            Universal.GeneralString => DecodeRestrictedString(ValueOctets),
-                            Universal.UniversalString => DecodeUniversalString(ValueOctets),
-                            Universal.UnrestrictedCharacterString => string.Empty,
-                            Universal.BMPString => DecodeBMPString(ValueOctets),
-                            Universal.Date => DecodeDate(ValueOctets),
-                            Universal.TimeOfDay => DecodeTimeOfDay(ValueOctets),
-                            Universal.DateTime => DecodeDateTime(ValueOctets),
-                            Universal.Duration => DecodeDuration(ValueOctets),
-                            Universal.ObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
-                            Universal.RelativeObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
-                            _ => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets)
-                        },
-                        Class.Application or
-                        Class.Context or
-                        Class.Private => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets),
-                        _ => string.Empty
-                    };
-                }
-                return _value;
+                        Universal.EndOfContents => string.Empty,
+                        Universal.Boolean => DecodeBoolean(ValueOctets),
+                        Universal.Integer => DecodeInteger(ValueOctets),
+                        Universal.BitString => DecodeBitString(ValueOctets),
+                        Universal.OctetString => DecodeOctetString(ValueOctets),
+                        Universal.Null => string.Empty,
+                        Universal.ObjectIdentifier => DecodeObjectIdentifier(ValueOctets),
+                        Universal.ObjectDescriptor => DecodeRestrictedString(ValueOctets),
+                        Universal.External => string.Empty,
+                        Universal.Real => DecodeReal(ValueOctets),
+                        Universal.Enumerated => DecodeInteger(ValueOctets),
+                        Universal.Embedded => string.Empty,
+                        Universal.UTF8String => DecodeUTF8String(ValueOctets),
+                        Universal.RelativeObjectIdentifier => DecodeRelativeObjectIdentifier(ValueOctets),
+                        Universal.Time => DecodeTime(ValueOctets),
+                        Universal.Sequence => string.Empty,
+                        Universal.Set => string.Empty,
+                        Universal.NumericString => DecodeNumericString(ValueOctets),
+                        Universal.PrintableString => DecodePrintableString(ValueOctets),
+                        Universal.T61String => DecodeRestrictedString(ValueOctets),
+                        Universal.VideotexString => DecodeRestrictedString(ValueOctets),
+                        Universal.IA5String => DecodeIA5String(ValueOctets),
+                        Universal.UtcTime => DecodeUtcTime(ValueOctets),
+                        Universal.GeneralizedTime => DecodeGeneralizedTime(ValueOctets),
+                        Universal.GraphicString => DecodeRestrictedString(ValueOctets),
+                        Universal.VisibleString => DecodeVisibleString(ValueOctets),
+                        Universal.GeneralString => DecodeRestrictedString(ValueOctets),
+                        Universal.UniversalString => DecodeUniversalString(ValueOctets),
+                        Universal.UnrestrictedCharacterString => string.Empty,
+                        Universal.BMPString => DecodeBMPString(ValueOctets),
+                        Universal.Date => DecodeDate(ValueOctets),
+                        Universal.TimeOfDay => DecodeTimeOfDay(ValueOctets),
+                        Universal.DateTime => DecodeDateTime(ValueOctets),
+                        Universal.Duration => DecodeDuration(ValueOctets),
+                        Universal.ObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
+                        Universal.RelativeObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
+                        _ => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets)
+                    },
+                    Class.Application or
+                    Class.Context or
+                    Class.Private => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets),
+                    _ => string.Empty
+                };
             }
             set => _value = value;
         }
@@ -176,7 +168,7 @@ namespace Asn1View
         internal static string DecodeTime(ReadOnlySpan<byte> octets)
         {
             string text = Encoding.ASCII.GetString(octets);
-            return !text.Contains('/') && !text.StartsWith('R') && !text.StartsWith('P')
+            return !text.Contains('/', StringComparison.Ordinal) && !text.StartsWith('R') && !text.StartsWith('P')
                 && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
                 ? dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
                 : DecodeRestrictedString(octets);
@@ -264,7 +256,7 @@ namespace Asn1View
                 else if (char.IsLetter(c))
                 {
                     ReadOnlySpan<char> num = text.AsSpan(start, i - start);
-                    if (num.IsEmpty || !double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double val))
+                    if (num.IsEmpty || !double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
                         return $"INVALID DURATION: '{text}'";
                     string unit = (inTime, c) switch
                     {
@@ -367,7 +359,7 @@ namespace Asn1View
                     return d.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
             }
             string sign = negative ? "-" : "";
-            return $"({sign}{mantissa}×2{exponent.ToString().ToSuperscript()})";
+            return $"({sign}{mantissa}×2{exponent.ToString(CultureInfo.InvariantCulture).ToSuperscript()})";
         }
         private static string DecimalRealToString(ReadOnlySpan<byte> octets)
         {

@@ -12,8 +12,11 @@ namespace Asn1View
 {
     internal static partial class StringExtensions
     {
-        public static bool IsNullOrEmpty(this string str) => string.IsNullOrEmpty(str);
-        public static bool IsNullOrWhiteSpace(this string? str) => string.IsNullOrWhiteSpace(str);
+        extension(string? str)
+        {
+            public bool IsEmpty => string.IsNullOrEmpty(str);
+            public bool IsWhiteSpace => string.IsNullOrWhiteSpace(str);
+        }
         public static string WrapInQuotes<T>(this T str) => $"\"{str}\"";
         public static string UnwrapQuotes(this string str) => str.Length > 1 && str.StartsWith('"') && str.EndsWith('"') ? str[1..^1] : str;
         public static string WrapInParentheses<T>(this T str) => $"({str})";
@@ -22,6 +25,12 @@ namespace Asn1View
         public static string UnwrapBrackets(this string str) => str.Length > 1 && str.StartsWith('[') && str.EndsWith(']') ? str[1..^1] : str;
         public static string WrapInBraces<T>(this T str) => $"{{{str}}}";
         public static string UnwrapBraces(this string str) => str.Length > 1 && str.StartsWith('{') && str.EndsWith('}') ? str[1..^1] : str;
+        public static string UpTo(this string str, char exclude = ' ') => 
+            str.IndexOf(exclude, StringComparison.Ordinal) is int idx and >= 0 ? str[..idx] : str;
+        public static string UpTo(this string str, string exclude) => 
+            str.IndexOf(exclude, StringComparison.Ordinal) is int idx and >= 0 ? str[..idx] : str;
+        public static string WithPrefix(this string? str, string prefix = "") =>
+            string.IsNullOrWhiteSpace(str) ? string.Empty : $"{prefix} {str}";
         public static string LimitLength(this string str, int length, int last) =>
             str.Length > length && length > last && length > 0 && last >= 0
             ? string.Concat(str.AsSpan(0, length - 1 - last), "…", str.AsSpan(str.Length - last))
@@ -130,9 +139,7 @@ namespace Asn1View
         {
             if (bytes.IsEmpty)
                 return string.Empty;
-            string hex = lowercase
-                ? Convert.ToHexString(bytes).ToLowerInvariant() // .NET 9+: Convert.ToHexStringLower(bytes)
-                : Convert.ToHexString(bytes);
+            string hex = lowercase ? Convert.ToHexStringLower(bytes) : Convert.ToHexString(bytes);
             if (!string.IsNullOrEmpty(delimiter))
                 hex = string.Join(delimiter, Enumerable.Range(0, bytes.Length).Select(i => hex.Substring(i * 2, 2)));
             return hex;
@@ -234,6 +241,40 @@ namespace Asn1View
                     stack.Push(child);
                 }
             }
+        }
+    }
+    public static partial class RichTextBoxExtensions
+    {
+        public static void AddStandardContextMenu(this RichTextBox rtb)
+        {
+            if (rtb.ContextMenuStrip is not null) return;
+            ContextMenuStrip menu = new();
+            ToolStripMenuItem undoItem = new("Rückgängig", null, (s, e) => rtb.Undo());
+            ToolStripMenuItem redoItem = new("Wiederholen", null, (s, e) => rtb.Redo());
+            ToolStripMenuItem cutItem = new("Ausschneiden", null, (s, e) => rtb.Cut());
+            ToolStripMenuItem copyItem = new("Kopieren", null, (s, e) => rtb.Copy());
+            ToolStripMenuItem pasteItem = new("Einfügen", null, (s, e) => rtb.Paste());
+            ToolStripMenuItem deleteItem = new("Löschen", null, (s, e) => rtb.SelectedText = "");
+            ToolStripMenuItem selectAllItem = new("Alles auswählen", null, (s, e) => rtb.SelectAll());
+            menu.Items.AddRange(undoItem, redoItem,
+                                new ToolStripSeparator(),
+                                cutItem, copyItem, pasteItem, deleteItem,
+                                new ToolStripSeparator(),
+                                selectAllItem
+                                );
+            menu.Opening += (s, e) =>
+            {
+                bool hasSelection = rtb.SelectionLength > 0;
+                bool isEditable = !rtb.ReadOnly;
+                undoItem.Enabled = isEditable && rtb.CanUndo;
+                redoItem.Enabled = isEditable && rtb.CanRedo;
+                cutItem.Enabled = isEditable && hasSelection;
+                copyItem.Enabled = hasSelection;
+                pasteItem.Enabled = isEditable && Clipboard.ContainsText();
+                deleteItem.Enabled = isEditable && hasSelection;
+                selectAllItem.Enabled = rtb.TextLength > 0;
+            };
+            rtb.ContextMenuStrip = menu;
         }
     }
     public static partial class ColorExtensions
