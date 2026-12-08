@@ -149,6 +149,6 @@ Diese Protokolle verwenden auch `Application` Tags.
 
 ### Team & Hintergrund
 
-Entwickelt von **Peter-Michael Hager** – Langjährige Erfahrung in der Entwicklung von ASN.1- und PKI-Software (u. a. GERVA für DATEV, nPA, ePass, Dyalog Cryptographic Library, Entwickler-Support für Technische Sicherheitseinrichtungen / TSE).
+Entwickelt von **Peter-Michael Hager** – Langjährige Erfahrung in der Entwicklung von ASN.1- und PKI-Software (u. a. GERVA für DATEV, nPA, ePass, diverse SmartCards, Dyalog Cryptographic Library, Entwicklung und Entwickler-Support für Technische Sicherheitseinrichtungen / TSE).
 
 **Mitwirkung (ASN.1-Definitionen & Schemata):** **Cecile Hesse** – Aufbereitung und Pflege der standardisierten ASN.1-Moduldefinitionen (siehe [CeHase/ASN1Viewer](https://github.com/CeHase/ASN1Viewer)).
