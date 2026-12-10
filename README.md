@@ -47,7 +47,7 @@ Unterstützung von Konstrukten mit unbestimmter Länge bis zum abschließenden `
 
 ### 5. X.680-Basistypen & erkannte Feldbezeichner
 
-Vollständige Unterstützung der ASN.1-Basistypen nach ITU-T X.680 (u. a. `EXTERNAL`, `EMBEDDED PDV`, `CHARACTER STRING`, segmentierte Strings sowie `UTCTime` und `GeneralizedTime`) einschließlich aufgelöster Feldbezeichner (`Type name ::= Value`):
+Vollständige Unterstützung der ASN.1-Basistypen nach ITU-T X.680 (u. a. `EXTERNAL`, `EMBEDDED PDV`, `CHARACTER STRING`, segmentierte Strings sowie `UTCTime` und `GeneralizedTime`) einschließlich aufgelöster Feldbezeichner (`Type name ::= Value -- Comment`). Durch die Platzierung der Nutzdaten am Hauptelement entfällt die Notwendigkeit, alle Unterelemente aufzuklappen. Hier in expandierter Darstellung:
 
 ![X.680-Basistypen und erkannte Feldbezeichner im ASN.1 Viewer](docs/images/05-x680Test.png)
 
