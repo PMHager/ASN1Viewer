@@ -57,9 +57,9 @@ Vollständige Unterstützung der ASN.1-Basistypen nach ITU-T X.680 (u. a. `EXTER
 
 Um die technische Architektur und Code-Qualität bereits vor der vollständigen Open-Source-Freigabe transparent zu machen, enthält dieses Repository einen Auszug aus dem Kern des ASN.1-Dekoders:
 
-* **[`Asn.cs`](src/Asn.cs)** und Teilklasse **[`Asn.Value.cs`](src/Asn.Value.cs):** Eigenständiger, rekursiver BER/CER/DER-Decoder (`Decode()`) nach ITU-T X.680/X.690 mit Eltern-Kind-Referenzen, Unterstützung von *Indefinite Length Encoding* und segmentierten Strings (`GetAllStringBytes()`), Parsing sämtlicher 35 Universal-Typen (inklusive `REAL`, `RELATIVE-OID` und ISO-8601-Zeitformaten (`UTCTime`, `GeneralizedTime`, `DATE`, `TIME-OF-DAY`, `DATE-TIME`, `DURATION`), transaktionaler Validierung verschachtelter In-Band-Strukturen, sowie strukturierter Typ- und Wertaufbereitung (`Type`, `Value`). Weitergehende Details wie Bezeichner (`name ::=`) und Kommentare (`-- …`) werden erst in einer partiellen Asn-Klasse durch die Recognizer-Factory aufgefüllt.
+* **[`Asn.cs`](src/Asn.cs)** und Teilklasse **[`Asn.Value.cs`](src/Asn.Value.cs):** Eigenständiger, rekursiver BER/CER/DER-Decoder (`Decode()`) nach ITU-T X.680/X.690 mit Eltern-Kind-Referenzen, Unterstützung von *Indefinite Length Encoding* und Verkettung segmentierter Strings (Eigenschaft `ValueOctets`), Parsing sämtlicher 35 Universal-Typen (inklusive `REAL`, `RELATIVE-OID` und ISO-8601-Zeitformaten (`UTCTime`, `GeneralizedTime`, `DATE`, `TIME-OF-DAY`, `DATE-TIME`, `DURATION`), transaktionaler Validierung verschachtelter In-Band-Strukturen, sowie strukturierter Typ- und Wertaufbereitung (`Type`, `Value`). Weitergehende Details wie Bezeichner (`name ::=`) und Kommentare (`-- …`) werden erst in einer partiellen Asn-Klasse durch die Recognizer-Factory aufgefüllt.
 
-* **[`Extensions.cs`](src/Extensions.cs):** Performante Hilfsmethoden für speichereffiziente Byte- und String-Verarbeitung (`ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `string.Create`, `FrozenSet`, `StringBuilder`), stackbasiertes TreeView-Handling und Farbraum-Berechnungen für den Dunkelmodus.
+* **[`Extensions.cs`](src/Extensions.cs):** Performante Hilfsmethoden für speichereffiziente Byte- und String-Verarbeitung (`ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `string.Create`, `FrozenSet`, `StringBuilder`), stackbasiertes TreeView-Handling, Kontext-Menü und Farbraum-Berechnungen für den Dunkelmodus.
 
 > **Urheberrecht:** Copyright © 2026 Peter-Michael Hager. Alle Rechte vorbehalten. Bereitgestellt zur technischen Begutachtung im Rahmen der Bewerbung beim Prototype Fund.
 
@@ -149,6 +149,6 @@ Diese Protokolle verwenden auch `Application` Tags.
 
 ### Team & Hintergrund
 
-Entwickelt von **Peter-Michael Hager** – Langjährige Erfahrung in der Entwicklung von ASN.1- und PKI-Software (u. a. GERVA für DATEV, nPA, ePass, Dyalog Cryptographic Library, Entwickler-Support für Technische Sicherheitseinrichtungen / TSE).
+Entwickelt von **Peter-Michael Hager** – Langjährige Erfahrung in der Entwicklung von ASN.1- und PKI-Software (u. a. GERVA für DATEV, nPA, ePass, diverse SmartCards, Dyalog Cryptographic Library, Entwicklung und Entwickler-Support für Technische Sicherheitseinrichtungen / TSE).
 
 **Mitwirkung (ASN.1-Definitionen & Schemata):** **Cecile Hesse** – Aufbereitung und Pflege der standardisierten ASN.1-Moduldefinitionen (siehe [CeHase/ASN1Viewer](https://github.com/CeHase/ASN1Viewer)).
