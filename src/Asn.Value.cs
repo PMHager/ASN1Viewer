@@ -54,8 +54,8 @@ namespace Asn1View
                         Universal.TimeOfDay => DecodeTimeOfDay(ValueOctets),
                         Universal.DateTime => DecodeDateTime(ValueOctets),
                         Universal.Duration => DecodeDuration(ValueOctets),
-                        Universal.ObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
-                        Universal.RelativeObjectIdentifierIRI => DecodeRestrictedString(ValueOctets),
+                        Universal.ObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
+                        Universal.RelativeObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
                         _ => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets)
                     },
                     Class.Application or
@@ -85,7 +85,12 @@ namespace Asn1View
                 return $"INVALID BMPString: '{octets.ToHex()}'H";
             try
             {
-                return $"\"{Encoding.BigEndianUnicode.GetString(octets)}\"";
+                if (2 <= octets.Length && 0xFF == octets[0] && 0xFE == octets[1])                                         // UTF16LE: BOM = FF FE 
+                    return $"\"{Encoding.Unicode.GetString(octets[2..])}\"";
+                else if (2 <= octets.Length && 0xFE == octets[0] && 0xFF == octets[1])                                         // UTF16BE: BOM = FE FF 
+                    return $"\"{Encoding.BigEndianUnicode.GetString(octets[2..])}\"";
+                else
+                    return $"\"{Encoding.BigEndianUnicode.GetString(octets)}\"";
             }
             catch (ArgumentException)
             {
@@ -334,9 +339,9 @@ namespace Asn1View
             bool negative = (b & 0b0100_0000) != 0;
             int baseF = (b & 0b0011_0000) switch
             {
-                0b0000_0000 => 1,                   // Base 2:  2^1
-                0b0001_0000 => 3,                   // Base 8:  2^3
-                0b0010_0000 => 4,                   // Base 16: 2^4
+                0b0000_0000 => 1,                   // Base 2:  2¹
+                0b0001_0000 => 3,                   // Base 8:  2³
+                0b0010_0000 => 4,                   // Base 16: 2⁴
                 _ => 0                              // Reserved
             };
             if (baseF == 0)
@@ -355,11 +360,14 @@ namespace Asn1View
             {
                 double d = Math.ScaleB((double)mantissa, (int)exponent);
                 if (negative) d = -d;
-                if (!double.IsInfinity(d))
-                    return d.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
+                if (!double.IsInfinity(d) && d != 0.0)
+                    return d.FormatDouble().WrapInParentheses();
             }
-            string sign = negative ? "-" : "";
-            return $"({sign}{mantissa}×2{exponent.ToString(CultureInfo.InvariantCulture).ToSuperscript()})";
+            string exp = exponent.IsZero
+                ? string.Empty
+                : $"\u202F×\u202F2{exponent.ToString(CultureInfo.InvariantCulture).ToSuperscript()}";
+            return $"({(negative ? "-" : "")}{mantissa}{exp})";
+
         }
         private static string DecimalRealToString(ReadOnlySpan<byte> octets)
         {
@@ -370,20 +378,20 @@ namespace Asn1View
             chars = chars.Slice(0, Encoding.ASCII.GetChars(field, chars));
             chars = chars.TrimStart(' ');
             chars.Replace(',', '.');
-            if (double.TryParse(chars, NumberStyles.Float, CultureInfo.InvariantCulture, out double result)
-            && !double.IsInfinity(result))
+            if (double.TryParse(chars, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
+            && !double.IsInfinity(d))
             {
-                if (result == 0.0)
-                    return BitConverter.DoubleToInt64Bits(result) < 0 ? "(-0)" : "(0)";
-                return result.ToString("G15", CultureInfo.InvariantCulture).WrapInParentheses();
+                if (d == 0.0)
+                    return BitConverter.DoubleToInt64Bits(d) < 0 ? "(-0)" : "(0)";
+                return d.FormatDouble().WrapInParentheses();
             }
             return chars.ToString().WrapInParentheses();
         }
         internal static string DecodeObjectIdentifier(ReadOnlySpan<byte> octets)
         {
             const ulong ASN_DATA_FREE = 0xFE00000000000000;
-            const byte ASN_LOOP_FLAG = 0x80;
-            const byte ASN_DATA_MASK = 0x7F;
+            const byte ASN_LOOP_FLAG = 0b1000_0000;
+            const byte ASN_DATA_MASK = 0b0111_1111;
             const byte ASN_DATA_LSHL = 7;
             const byte CCITT = 0;
             const byte ISO = 1;

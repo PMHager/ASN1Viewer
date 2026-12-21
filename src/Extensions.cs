@@ -4,6 +4,7 @@
 
 using System.Collections;
 using System.ComponentModel;
+using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 using System.Text;
@@ -15,7 +16,9 @@ namespace Asn1View
         extension(string? str)
         {
             public bool IsEmpty => string.IsNullOrEmpty(str);
+            public bool IsNotEmpty => !string.IsNullOrEmpty(str);
             public bool IsWhiteSpace => string.IsNullOrWhiteSpace(str);
+            public bool IsNotWhiteSpace => !string.IsNullOrWhiteSpace(str);
         }
         public static string WrapInQuotes<T>(this T str) => $"\"{str}\"";
         public static string UnwrapQuotes(this string str) => str.Length > 1 && str.StartsWith('"') && str.EndsWith('"') ? str[1..^1] : str;
@@ -46,10 +49,13 @@ namespace Asn1View
             sb.Replace('\0', '&');
             return sb.ToString();
         }
-        public static string ToSubscript(this string str)
+    }
+    internal static partial class SpanExtensions
+    {
+        public static string ToSubscript(this ReadOnlySpan<char> str)
         {
-            if (string.IsNullOrEmpty(str))
-                return str;
+            if (str.IsEmpty)
+                return string.Empty;
             return string.Create(str.Length, str, static (span, str) =>
             {
                 int i = 0;
@@ -77,10 +83,10 @@ namespace Asn1View
                 }
             });
         }
-        public static string ToSuperscript(this string str)
+        public static string ToSuperscript(this ReadOnlySpan<char> str)
         {
-            if (string.IsNullOrEmpty(str))
-                return str;
+            if (str.IsEmpty)
+                return string.Empty;
             return string.Create(str.Length, str, static (span, str) =>
             {
                 int i = 0;
@@ -108,9 +114,6 @@ namespace Asn1View
                 }
             });
         }
-    }
-    internal static partial class SpanExtensions
-    {
         public static Encoding DetectEncoding(this ReadOnlySpan<byte> bytes)
         {
             //return bytes.Take(4).ToArray().DetectEncoding();
@@ -160,6 +163,20 @@ namespace Asn1View
             return true;
         }
     }
+    internal static partial class DoubleExtensions
+    {
+        public static string FormatDouble(this double d)
+        {
+            Span<char> buf = stackalloc char[32];
+            if (!d.TryFormat(buf, out int cnt, default, CultureInfo.InvariantCulture))
+                return d.ToString(CultureInfo.InvariantCulture);
+            ReadOnlySpan<char> span = buf[..cnt];
+            int e = span.IndexOf('E');
+            if (e < 0) return new string(span);
+            int exp = int.Parse(span[(e + 1)..], CultureInfo.InvariantCulture);    // +0X -> X, -0X -> -X
+            return $"{span[..e]}\u202F×\u202F10{exp.ToString(CultureInfo.InvariantCulture).ToSuperscript()}";
+        }
+    }
     public static partial class ObjectExtensions
     {
         public static bool In<T>(this T value, params ReadOnlySpan<T> items) where T : IEquatable<T>
@@ -194,55 +211,55 @@ namespace Asn1View
             return description;
         }
     }
-    public static partial class TreeNodeExtensions
-    {
-        public static void ExpandAllBottomUp(this TreeView treeView)
-        {
-            foreach (TreeNode root in treeView.Nodes)
-            {
-                root.ExpandAllBottomUp();
-            }
-        }
-        public static void ExpandAllBottomUp(this TreeNode node)
-        {
-            foreach (TreeNode child in node.Nodes)
-            {
-                child.ExpandAllBottomUp();
-            }
-            if (node.Nodes.Count > 0 && !node.IsExpanded)
-            {
-                node.Expand();
-            }
-        }
-        public static void CollapseAllFast(this TreeView treeView)
-        {
-            foreach (TreeNode child in treeView.Nodes)
-            {  
-                child.CollapseAllFast(); 
-            }
-        }
-        public static void CollapseAllFast(this TreeNode node)
-        {
-            node.Collapse(true);
-            Stack<TreeNode> stack = new();
-            foreach (TreeNode child in node.Nodes)
-            {
-                stack.Push(child);
-            }
-            while (stack.Count > 0)
-            {
-                TreeNode current = stack.Pop();
-                if (current.IsExpanded)
-                {
-                    current.Collapse(true);
-                }
-                foreach (TreeNode child in current.Nodes)
-                {
-                    stack.Push(child);
-                }
-            }
-        }
-    }
+    //public static partial class TreeNodeExtensions // Transfered to Controls\TreeViewEx.cs and Controls\ColorNode.cs
+    //{
+    //    public static void ExpandAllFromInside(this TreeView treeView)
+    //    {
+    //        foreach (TreeNode root in treeView.Nodes)
+    //        {
+    //            root.ExpandAllFromInside();
+    //        }
+    //    }
+    //    public static void ExpandAllFromInside(this TreeNode node)
+    //    {
+    //        foreach (TreeNode child in node.Nodes)
+    //        {
+    //            child.ExpandAllFromInside();
+    //        }
+    //        if (node.Nodes.Count > 0 && !node.IsExpanded)
+    //        {
+    //            node.Expand();
+    //        }
+    //    }
+    //    public static void CollapseAllFromOutside(this TreeView treeView)
+    //    {
+    //        foreach (TreeNode child in treeView.Nodes)
+    //        {  
+    //            child.CollapseAllFromOutside(); 
+    //        }
+    //    }
+    //    public static void CollapseAllFromOutside(this TreeNode node)
+    //    {
+    //        node.Collapse(true);
+    //        Stack<TreeNode> stack = new();
+    //        foreach (TreeNode child in node.Nodes)
+    //        {
+    //            stack.Push(child);
+    //        }
+    //        while (stack.Count > 0)
+    //        {
+    //            TreeNode current = stack.Pop();
+    //            if (current.IsExpanded)
+    //            {
+    //                current.Collapse(true);
+    //            }
+    //            foreach (TreeNode child in current.Nodes)
+    //            {
+    //                stack.Push(child);
+    //            }
+    //        }
+    //    }
+    //}
     public static partial class RichTextBoxExtensions
     {
         public static void AddStandardContextMenu(this RichTextBox rtb)

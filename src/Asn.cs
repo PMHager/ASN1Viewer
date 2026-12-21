@@ -66,6 +66,7 @@ namespace Asn1View
         Duration = 34,                      // The universal class tag value for Duration of time
         ObjectIdentifierIRI = 35,           // The universal class tag value for Object Identifier Internationalized Resource Identifier (IRI)
         RelativeObjectIdentifierIRI = 36,   // The universal class tag value for Relative Object Identifier Internationalized Resource Identifier (IRI)
+        DepthLimitExceeded = uint.MaxValue - 1,
         invalid = uint.MaxValue
     }
 
@@ -89,6 +90,8 @@ namespace Asn1View
     }
     internal sealed partial class Asn
     {
+        private const int DepthLimit = 250;
+        private short _depth;
         private Class _class;
         private Form _form;
         private uint _tag;
@@ -96,27 +99,12 @@ namespace Asn1View
         private readonly List<Asn> _asns = [];
         private Asn? _parent;
         private string? _type;
-        internal Class Class
-        {
-            get => _class;
-        }
-        internal Form Form
-        {
-            get => _form;
-        }
-        internal uint Tag
-        {
-            get => _tag;
-        }
-        internal Universal Universal
-        {
-            get => _class == Class.Universal && _form != Form.invalid ? (Universal)_tag : Universal.invalid;
-        }
-        internal RawBytes Raw
-        {
-            get => _raw;
-            init => _raw = value;
-        }
+        internal short Depth => _depth;
+        internal Class Class => _class;
+        internal Form Form => _form;
+        internal uint Tag => _tag;
+        internal Universal Universal => IsUniversalClassForm() ? (Universal)_tag : Universal.invalid;
+        internal RawBytes Raw => _raw;
         internal readonly struct RawBytes(
             ReadOnlyMemory<byte> tlv,
             ushort tagLength,
@@ -129,14 +117,8 @@ namespace Asn1View
             internal ReadOnlySpan<byte> Value => tlv.Span[(tagLength + lengthLength)..];
             internal int Offset => offset;
         };
-        internal List<Asn> Asns
-        {
-            get => _asns;
-        }
-        internal Asn? Parent
-        {
-            get => _parent;
-        }
+        internal List<Asn> Asns => _asns;
+        internal Asn? Parent => _parent;
         internal string Type
         {
             get
@@ -182,6 +164,7 @@ namespace Asn1View
                         Universal.Duration => "DURATION",
                         Universal.ObjectIdentifierIRI => "OID-IRI",
                         Universal.RelativeObjectIdentifierIRI => "RELATIVE-OID-IRI",
+                        Universal.DepthLimitExceeded => "DEPTH LIMIT EXCEEDED",
                         _ => $"[UNIVERSAL {Tag}]"
                     },
                     Class.Application => $"[APPLICATION {Tag}]",
@@ -203,14 +186,11 @@ namespace Asn1View
             ? AllValueOctets((Universal)_tag) : _raw.Value;
         internal ReadOnlySpan<byte> ValueOctetsAs(Universal universal) =>
             _form == Form.Primitive ? _raw.Value : AllValueOctets(universal);
-        internal bool Is(Class @class) =>
-            @class == _class;
-        internal bool Is(Class @class, uint tag) =>
-            @class == _class && tag == _tag;
-        internal bool Is(Class @class, Form form, uint tag) =>
-            @class == _class && IsForm(form) && tag == _tag;
-        internal bool IsConstructed =>
-            Form.Constructed == _form || Form.Indefinite == _form;
+        internal bool Is(Class @class) => @class == _class;
+        internal bool Is(Class @class, uint tag) => @class == _class && tag == _tag;
+        internal bool Is(Class @class, Form form, uint tag) => _class == @class && IsForm(form) && _tag == tag;
+        internal bool Is(Form form) => _form == form; 
+        internal bool IsConstructed => _form == Form.Constructed || _form == Form.Indefinite;
         internal bool Is(Form form, Universal universal) =>
             _class == Class.Universal && IsForm(form) && universal == (Universal)_tag;
         internal bool Is(Form form, IReadOnlySet<Universal> universals) =>
@@ -224,15 +204,15 @@ namespace Asn1View
         internal bool Is(params ReadOnlySpan<Universal> universals) =>
             universals.Contains((Universal)_tag) && IsUniversalClassForm();
         private bool IsForm(Form form) =>
-            form == _form || form == Form.Constructed && _form == Form.Indefinite;
+            _form == form || form == Form.Constructed && _form == Form.Indefinite;
         private bool IsUniversalClassForm()
         {
             if (_class != Class.Universal)
                 return false;
             if (UniversalPrimitiveTypes.Contains((Universal)_tag))
-                return _form == Form.Primitive;
+                return Is(Form.Primitive);
             if (UniversalConstructedTypes.Contains((Universal)_tag))
-                return _form == Form.Constructed || _form == Form.Indefinite;
+                return IsConstructed;
             return true;
         }
         private static readonly FrozenSet<Universal> UniversalPrimitiveTypes =
@@ -280,60 +260,69 @@ namespace Asn1View
             Universal.Set,
             Universal.UnrestrictedCharacterString
         ];
-        internal Asn(byte[] octets)
+        private struct Slice
         {
-            int offset = 0;
-            int length = octets.Length;
-            Decode(octets, ref offset, ref length, parent: null);
+            public int Offset;
+            public int Length;
         }
-        internal Asn(ReadOnlySpan<byte> octets) : this(octets.ToArray())
+        internal Asn(ReadOnlyMemory<byte> octets)
         {
+            Slice item = new() { Offset = 0, Length = octets.Length };
+            int depth = 0;
+            Decode(octets, ref item, depth);
         }
-        private Asn(byte[] octets, ref int offset, ref int length, Asn? parent)
+        private Asn(ReadOnlyMemory<byte> octets, ref Slice item, int depth)
         {
-            Decode(octets, ref offset, ref length, parent);
+            Decode(octets, ref item, depth);
         }
-        private void Decode(byte[] octets, ref int offset, ref int length, Asn? parent)
+        private void Decode(ReadOnlyMemory<byte> octets, ref Slice item, int depth)
         {
-            int tlvOffset = offset;
-            if (length > octets.Length - offset) length = octets.Length - offset;
-            Item item = new(octets, ref offset, ref length);
-            if (item.Valid)
+            int itemOffset = item.Offset;
+            _depth = (short)depth++;
+            if (item.Length > octets.Length - item.Offset) item.Length = octets.Length - item.Offset;
+            if (Header.TryDecode(octets.Span, ref item, out Header header))
             {
-                _class = item.Class;
-                _form = item.Form;
-                _tag = item.Tag;
-                _raw = new(
-                    octets.AsMemory(tlvOffset, item.ValueLength + item.ValueOffset - tlvOffset),
-                    (ushort)(item.LengthOffset - tlvOffset),
-                    (ushort)(item.ValueOffset - item.LengthOffset),
-                    tlvOffset);
-                _parent = parent;
-                bool isBitString = false;
-                if (IsConstructed
-                || (Is(Form.Primitive, Universal.OctetString) && 1 < item.ValueLength)
-                || (isBitString = Is(Form.Primitive, Universal.BitString) && 1 < item.ValueLength && 0 == octets[item.ValueOffset])
-                || (true && _class == Class.Context && _form == Form.Primitive && 1 < item.ValueLength))
+                _class = header.Class;
+                _form = header.Form;
+                _tag = header.Tag;
+                _raw = header.CreateRaw(octets, itemOffset);
+                if (_depth < DepthLimit)
                 {
-                    if (isBitString)
+                    bool isBitString = false;
+                    if (IsConstructed
+                    || (Is(Form.Primitive, Universal.OctetString) && 1 < header.Value.Length)
+                    || (isBitString = Is(Form.Primitive, Universal.BitString) && header.Value.Length > 1 && _raw.Value[0] == 0)
+                    || (_class == Class.Context && _form == Form.Primitive && 1 < header.Value.Length))
                     {
-                        item.ValueOffset++;
-                        item.ValueLength--;
-                    }
-                    while (0 < item.ValueLength)
-                    {
-                        int startValueOffset = item.ValueOffset;
-                        Asn asn = new(octets, ref item.ValueOffset, ref item.ValueLength, this);
-                        if (item.ValueOffset <= startValueOffset
-                        || asn.Class == Class.invalid
-                        || asn.Universal == Universal.EndOfContents && item.ValueLength > 0
-                        || asn.IsConstructed && asn.Asns.Count == 0 && !asn.Raw.Value.IsEmpty)
+                        if (isBitString)
                         {
-                            Asns.Clear();
-                            break;
+                            header.Value.Offset++;
+                            header.Value.Length--;
                         }
-                        Asns.Add(asn);
+                        while (0 < header.Value.Length)
+                        {
+                            int startValueOffset = header.Value.Offset;
+                            Asn asn = new(octets, ref header.Value, depth)
+                            {
+                                _parent = this
+                            };
+                            if (header.Value.Offset <= startValueOffset
+                            || asn.Class == Class.invalid
+                            || asn.Universal == Universal.EndOfContents && header.Value.Length > 0
+                            || asn.IsConstructed && asn.Asns.Count == 0 && !asn.Raw.Value.IsEmpty)
+                            {
+                                Asns.Clear();
+                                break;
+                            }
+                            Asns.Add(asn);
+                        }
                     }
+                }
+                else if(IsConstructed)
+                {
+                    _class = Class.Universal;
+                    _form = Form.Primitive;
+                    _tag = (uint)Universal.DepthLimitExceeded;
                 }
             }
             else
@@ -341,169 +330,168 @@ namespace Asn1View
                 _class = Class.invalid;
                 _form = Form.invalid;
                 _tag = (uint)Universal.invalid;
-                _raw = new(Memory<byte>.Empty, 0, 0, tlvOffset);
+                _raw = new(Memory<byte>.Empty, 0, 0, itemOffset);
             }
         }
         internal void Add(Asn asn)
         {
             _asns.Add(asn);
+            asn._depth = (short)(_depth + 1);
             asn._parent = this;
         }
         private byte[] AllValueOctets(Universal universal)
         {
-            using MemoryStream ms = new();
+            using MemoryStream valueOctets = new();
             byte unusedBits = 0;
             if (universal == Universal.BitString)
             {
-                ms.WriteByte(0);
-                AppendChildValueOctets(universal, ms, ref unusedBits);
-                byte[] bytes = ms.ToArray();
+                valueOctets.WriteByte(0);
+                AppendSubValueOctets(universal, valueOctets, ref unusedBits);
+                byte[] bytes = valueOctets.ToArray();
                 bytes[0] = unusedBits;
                 return bytes;
             }
-            AppendChildValueOctets(universal, ms, ref unusedBits);
-            return ms.ToArray();
+            AppendSubValueOctets(universal, valueOctets, ref unusedBits);
+            return valueOctets.ToArray();
         }
-        private void AppendChildValueOctets(Universal universal, MemoryStream ms, ref byte unusedBits)
+        private void AppendSubValueOctets(Universal universal, MemoryStream valueOctets, ref byte unusedBits)
         {
-            foreach (Asn child in _asns)
+            foreach (Asn asn in _asns)
             {
-                if (child.Is(universal))
+                if (asn.Is(universal))
                 {
-                    if (child.Form == Form.Primitive)
+                    if (asn.Form == Form.Primitive)
                     {
-                        ReadOnlySpan<byte> octets = child.Raw.Value;
+                        ReadOnlySpan<byte> octets = asn.Raw.Value;
                         if (universal == Universal.BitString && octets.Length > 0)
                         {
                             unusedBits = octets[0];
-                            ms.Write(octets[1..]);
+                            valueOctets.Write(octets[1..]);
                         }
                         else
                         {
-                            ms.Write(octets);
+                            valueOctets.Write(octets);
                         }
                     }
                     else
                     {
-                        child.AppendChildValueOctets(universal, ms, ref unusedBits);
+                        asn.AppendSubValueOctets(universal, valueOctets, ref unusedBits);
                     }
                 }
             }
         }
-        private static int BitStringLength(ReadOnlySpan<byte> octets) => octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
-        private record struct Item
+        internal static int BitStringLength(ReadOnlySpan<byte> octets) => octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
+        private struct Header
         {
-            private readonly bool _valid;
+            private const int DepthLimit = 2500;
             private readonly Class _class;
             private readonly Form _form;
             private readonly uint _tag;
-            internal int ValueOffset;
-            internal int LengthOffset;
-            internal int ValueLength;
-            internal readonly bool Valid
+            private readonly int _lengthOffset;
+            internal Slice Value;
+            internal readonly Class Class => _class;
+            internal readonly Form Form => _form;
+            internal readonly uint Tag => _tag;
+            internal static bool TryDecode(ReadOnlySpan<byte> octets, ref Slice item, out Header header)
             {
-                get => _valid;
+                int depth = 0;
+                header = new(octets, ref item, ref depth);
+                return depth <= DepthLimit;
             }
-            internal readonly Class Class
+            internal readonly RawBytes CreateRaw(ReadOnlyMemory<byte> octets, int itemOffset)
             {
-                get => _valid ? _class : Class.invalid;
+                return new(octets[itemOffset..(Value.Offset + Value.Length)],   // tlv
+                          (ushort)(_lengthOffset - itemOffset),                 // tagLength
+                          (ushort)(Value.Offset - _lengthOffset),               // lengthLength
+                          itemOffset);
             }
-            internal readonly Form Form
+            internal Header(ReadOnlySpan<byte> octets, ref Slice item, ref int depth)
             {
-                get => _valid ? _form : Form.invalid;
-            }
-            internal readonly uint Tag
-            {
-                get => _valid ? _tag : (uint)Universal.invalid;
-            }
-            internal Item(ReadOnlySpan<byte> octets,
-                        ref int offset,
-                        ref int length)
-            {
-                const byte ASN_CLAS_MASK = 0xC0;
-                const byte ASN_FORM_MASK = 0x20;
-                const byte ASN_TAG1_MASK = 0x1F;
+                const byte ASN_CLAS_MASK = 0b1100_0000;
                 const byte ASN_CLAS_LSHR = 6;
+                const byte ASN_FORM_MASK = 0b0010_0000;
                 const byte ASN_FORM_LSHR = 5;
-                const byte ASN_LOOP_FLAG = 0x80;
-                const byte ASN_DATA_MASK = 0x7F;
+                const byte ASN_TAG1_MASK = 0b0001_1111;
+                const byte ASN_LOOP_FLAG = 0b1000_0000;
+                const byte ASN_DATA_MASK = 0b0111_1111;
+                const uint ASN_TAGX_FREE = 0x01FF_FFFF;
                 const byte ASN_TAGX_LSHL = 7;
+                const uint ASN_LENX_FREE = 0x007F_FFFF;
                 const byte ASN_LENX_LSHL = 8;
-                const uint ASN_TAGX_FREE = 0x01FFFFFF;
-                const uint ASN_LENX_FREE = 0x007FFFFF;
-                int i, c;
-                int ttlLen = (octets.Length < offset + length) ? octets.Length : offset + length;
-                ValueOffset = offset;
-                if (ttlLen < ValueOffset + 2)
+                int octetsLength = Math.Min(octets.Length, item.Offset + item.Length);
+                int thisDepth = ++depth;
+                depth = int.MaxValue;
+                Value.Offset = item.Offset;
+                if (octetsLength < Value.Offset + 2)
                     return;
-                _class = (Class)((octets[ValueOffset] & ASN_CLAS_MASK) >> ASN_CLAS_LSHR);
-                _form = (Form)((octets[ValueOffset] & ASN_FORM_MASK) >> ASN_FORM_LSHR);
-                _tag = (uint)(octets[ValueOffset++] & ASN_TAG1_MASK);
+                _class = (Class)((octets[Value.Offset] & ASN_CLAS_MASK) >> ASN_CLAS_LSHR);
+                _form = (Form)((octets[Value.Offset] & ASN_FORM_MASK) >> ASN_FORM_LSHR);
+                _tag = (uint)(octets[Value.Offset++] & ASN_TAG1_MASK);
                 if (ASN_TAG1_MASK == _tag)
                 {
                     _tag = 0;
                     do
                     {
-                        if (ttlLen <= ValueOffset || ASN_TAGX_FREE < _tag)
+                        if (octetsLength <= Value.Offset || ASN_TAGX_FREE < _tag)
                             return;
                         _tag <<= ASN_TAGX_LSHL;
-                        _tag += (uint)(octets[ValueOffset] & ASN_DATA_MASK);
+                        _tag += (uint)(octets[Value.Offset] & ASN_DATA_MASK);
                     }
-                    while (0 != (octets[ValueOffset++] & ASN_LOOP_FLAG));
+                    while (0 != (octets[Value.Offset++] & ASN_LOOP_FLAG));
                 }
-                if (ttlLen <= ValueOffset || offset + 128 < ValueOffset)
+                if (octetsLength <= Value.Offset || item.Offset + 128 < Value.Offset)
                     return;
-                LengthOffset = ValueOffset;
-                ValueLength = octets[ValueOffset++];
-                if (ValueLength > ASN_DATA_MASK)
+                _lengthOffset = Value.Offset;
+                Value.Length = octets[Value.Offset++];
+                if (Value.Length > ASN_DATA_MASK)
                 {
-                    c = ValueLength & ASN_DATA_MASK;
+                    int c = Value.Length & ASN_DATA_MASK;
                     if (0 < c)
                     {
-                        ValueLength = 0;
-                        for (i = 0; i < c; i++)
+                        Value.Length = 0;
+                        for (int i = 0; i < c; i++)
                         {
-                            if (ttlLen <= ValueOffset || ASN_LENX_FREE < ValueLength)
+                            if (octetsLength <= Value.Offset || ASN_LENX_FREE < Value.Length)
                                 return;
-                            ValueLength <<= ASN_LENX_LSHL;
-                            ValueLength += octets[ValueOffset++];
+                            Value.Length <<= ASN_LENX_LSHL;
+                            Value.Length += octets[Value.Offset++];
                         }
                     }
                     else if (Form.Constructed == _form)
                     {
-                        int subOfs = ValueOffset;
-                        int subLen = ttlLen - offset;
-                        Item item;
+                        Header subHeader;
+                        Slice subItem = new() { Offset = Value.Offset, Length = octetsLength - Value.Offset };
                         do
                         {
-                            item = new(octets, ref subOfs, ref subLen);
+                            int subDepth = thisDepth;
+                            subHeader = new(octets, ref subItem, ref subDepth);
+                            if (subDepth > DepthLimit + 1) return;
                         }
-                        while (item.Valid && Universal.EndOfContents != (Universal)item.Tag);
-                        if (!item.Valid || 0 != item.ValueLength)
+                        while (Universal.EndOfContents != (Universal)subHeader.Tag || Class.Universal != subHeader.Class);
+                        if (0 != subHeader.Value.Length)
                             return;
-                        ValueLength = subOfs - ValueOffset;
+                        Value.Length = subItem.Offset - Value.Offset;
                         _form = Form.Indefinite;
                     }
-                    else
-                        return;
+                    else return;
                 }
-                if (ttlLen < ValueOffset + ValueLength)
+                if (octetsLength < Value.Offset + Value.Length)
                     return;
                 if (_class == Class.Universal)
                 {
                     if (_form == Form.Primitive)
                     {
                         if (UniversalConstructedTypes.Contains((Universal)_tag)
-                        || ((Universal)_tag == Universal.Null && ValueLength != 0)
-                        || ((Universal)_tag == Universal.Boolean && ValueLength != 1))
+                        || ((Universal)_tag == Universal.Null && Value.Length != 0)
+                        || ((Universal)_tag == Universal.Boolean && Value.Length != 1))
                             return;
                     }
                     else if (UniversalPrimitiveTypes.Contains((Universal)_tag))
                         return;
                 }
-                offset = ValueOffset + ValueLength;
-                length = ttlLen - offset;
-                _valid = true;
+                item.Offset = Value.Offset + Value.Length;
+                item.Length = octetsLength - item.Offset;
+                depth = thisDepth;
                 return;
             }
         }
