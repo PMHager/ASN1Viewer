@@ -181,6 +181,8 @@ namespace Asn1View
             }
             set => _type = value;
         }
+        internal static int BitStringLength(ReadOnlySpan<byte> octets) =>
+            octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
         internal ReadOnlySpan<byte> ValueOctets =>
             _form != Form.Primitive && _class == Class.Universal && UniversalStringTypes.Contains((Universal)_tag)
             ? AllValueOctets((Universal)_tag) : _raw.Value;
@@ -260,14 +262,56 @@ namespace Asn1View
             Universal.Set,
             Universal.UnrestrictedCharacterString
         ];
-        private struct Slice
+        private byte[] AllValueOctets(Universal universal)
         {
-            public int Offset;
-            public int Length;
+            using MemoryStream valueOctets = new();
+            byte unusedBits = 0;
+            if (universal == Universal.BitString)
+            {
+                valueOctets.WriteByte(0);
+                AppendSubValueOctets(universal, valueOctets, ref unusedBits);
+                byte[] bytes = valueOctets.ToArray();
+                bytes[0] = unusedBits;
+                return bytes;
+            }
+            AppendSubValueOctets(universal, valueOctets, ref unusedBits);
+            return valueOctets.ToArray();
+        }
+        private void AppendSubValueOctets(Universal universal, MemoryStream valueOctets, ref byte unusedBits)
+        {
+            foreach (Asn asn in _asns)
+            {
+                if (asn.Is(universal))
+                {
+                    if (asn.Form == Form.Primitive)
+                    {
+                        ReadOnlySpan<byte> octets = asn.Raw.Value;
+                        if (universal == Universal.BitString && octets.Length > 0)
+                        {
+                            unusedBits = octets[0];
+                            valueOctets.Write(octets[1..]);
+                        }
+                        else
+                        {
+                            valueOctets.Write(octets);
+                        }
+                    }
+                    else
+                    {
+                        asn.AppendSubValueOctets(universal, valueOctets, ref unusedBits);
+                    }
+                }
+            }
+        }
+        private struct Slice(int offset, int length)
+        {
+            internal int Offset = offset;
+            internal int Length = length;
+            internal readonly int EndOffset => Offset + Length;
         }
         internal Asn(ReadOnlyMemory<byte> octets)
         {
-            Slice item = new() { Offset = 0, Length = octets.Length };
+            Slice item = new(0, octets.Length);
             int depth = 0;
             Decode(octets, ref item, depth);
         }
@@ -339,48 +383,6 @@ namespace Asn1View
             asn._depth = (short)(_depth + 1);
             asn._parent = this;
         }
-        private byte[] AllValueOctets(Universal universal)
-        {
-            using MemoryStream valueOctets = new();
-            byte unusedBits = 0;
-            if (universal == Universal.BitString)
-            {
-                valueOctets.WriteByte(0);
-                AppendSubValueOctets(universal, valueOctets, ref unusedBits);
-                byte[] bytes = valueOctets.ToArray();
-                bytes[0] = unusedBits;
-                return bytes;
-            }
-            AppendSubValueOctets(universal, valueOctets, ref unusedBits);
-            return valueOctets.ToArray();
-        }
-        private void AppendSubValueOctets(Universal universal, MemoryStream valueOctets, ref byte unusedBits)
-        {
-            foreach (Asn asn in _asns)
-            {
-                if (asn.Is(universal))
-                {
-                    if (asn.Form == Form.Primitive)
-                    {
-                        ReadOnlySpan<byte> octets = asn.Raw.Value;
-                        if (universal == Universal.BitString && octets.Length > 0)
-                        {
-                            unusedBits = octets[0];
-                            valueOctets.Write(octets[1..]);
-                        }
-                        else
-                        {
-                            valueOctets.Write(octets);
-                        }
-                    }
-                    else
-                    {
-                        asn.AppendSubValueOctets(universal, valueOctets, ref unusedBits);
-                    }
-                }
-            }
-        }
-        internal static int BitStringLength(ReadOnlySpan<byte> octets) => octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
         private struct Header
         {
             private const int DepthLimit = 2500;
@@ -400,9 +402,9 @@ namespace Asn1View
             }
             internal readonly RawBytes CreateRaw(ReadOnlyMemory<byte> octets, int itemOffset)
             {
-                return new(octets[itemOffset..(Value.Offset + Value.Length)],   // tlv
-                          (ushort)(_lengthOffset - itemOffset),                 // tagLength
-                          (ushort)(Value.Offset - _lengthOffset),               // lengthLength
+                return new(octets[itemOffset..Value.EndOffset],     // tlv
+                          (ushort)(_lengthOffset - itemOffset),     // tagLength
+                          (ushort)(Value.Offset - _lengthOffset),   // lengthLength
                           itemOffset);
             }
             internal Header(ReadOnlySpan<byte> octets, ref Slice item, ref int depth)
@@ -418,11 +420,11 @@ namespace Asn1View
                 const byte ASN_TAGX_LSHL = 7;
                 const uint ASN_LENX_FREE = 0x007F_FFFF;
                 const byte ASN_LENX_LSHL = 8;
-                int octetsLength = Math.Min(octets.Length, item.Offset + item.Length);
+                int octetsLength = Math.Min(octets.Length, item.EndOffset);
                 int thisDepth = ++depth;
                 depth = int.MaxValue;
                 Value.Offset = item.Offset;
-                if (octetsLength < Value.Offset + 2)
+                if (Value.Offset + 2 > octetsLength)
                     return;
                 _class = (Class)((octets[Value.Offset] & ASN_CLAS_MASK) >> ASN_CLAS_LSHR);
                 _form = (Form)((octets[Value.Offset] & ASN_FORM_MASK) >> ASN_FORM_LSHR);
@@ -432,14 +434,14 @@ namespace Asn1View
                     _tag = 0;
                     do
                     {
-                        if (octetsLength <= Value.Offset || ASN_TAGX_FREE < _tag)
+                        if (Value.Offset >= octetsLength || _tag > ASN_TAGX_FREE)
                             return;
                         _tag <<= ASN_TAGX_LSHL;
                         _tag += (uint)(octets[Value.Offset] & ASN_DATA_MASK);
                     }
                     while (0 != (octets[Value.Offset++] & ASN_LOOP_FLAG));
                 }
-                if (octetsLength <= Value.Offset || item.Offset + 128 < Value.Offset)
+                if (Value.Offset >= octetsLength || Value.Offset > item.Offset + 128)
                     return;
                 _lengthOffset = Value.Offset;
                 Value.Length = octets[Value.Offset++];
@@ -451,7 +453,7 @@ namespace Asn1View
                         Value.Length = 0;
                         for (int i = 0; i < c; i++)
                         {
-                            if (octetsLength <= Value.Offset || ASN_LENX_FREE < Value.Length)
+                            if (Value.Offset >= octetsLength || Value.Length > ASN_LENX_FREE)
                                 return;
                             Value.Length <<= ASN_LENX_LSHL;
                             Value.Length += octets[Value.Offset++];
@@ -460,7 +462,7 @@ namespace Asn1View
                     else if (Form.Constructed == _form)
                     {
                         Header subHeader;
-                        Slice subItem = new() { Offset = Value.Offset, Length = octetsLength - Value.Offset };
+                        Slice subItem = new(Value.Offset, octetsLength - Value.Offset) ;
                         do
                         {
                             int subDepth = thisDepth;
@@ -475,7 +477,7 @@ namespace Asn1View
                     }
                     else return;
                 }
-                if (octetsLength < Value.Offset + Value.Length)
+                if (Value.EndOffset > octetsLength)
                     return;
                 if (_class == Class.Universal)
                 {
@@ -489,7 +491,7 @@ namespace Asn1View
                     else if (UniversalPrimitiveTypes.Contains((Universal)_tag))
                         return;
                 }
-                item.Offset = Value.Offset + Value.Length;
+                item.Offset = Value.EndOffset;
                 item.Length = octetsLength - item.Offset;
                 depth = thisDepth;
                 return;
