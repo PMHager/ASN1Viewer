@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Peter-Michael Hager. All rights reserved.
+// Copyright (c) 2026-2027 Peter-Michael Hager. All rights reserved.
 // Proprietary and confidential. Shared solely for evaluation purposes.
 // Intended to be released under an open-source license upon grant approval.
 
@@ -73,7 +73,7 @@ namespace Asn1View
                     buffer[written + 1] = '"';
                     return new string(buffer[..(written + 2)]);
                 }
-                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+                return $"\"{value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)}\"";
             }
             internal string WrapInParentheses(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
             {
@@ -95,7 +95,7 @@ namespace Asn1View
                     buffer[written + 1] = ']';
                     return new string(buffer[..(written + 2)]);
                 }
-                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+                return $"[{value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)}]";
             }
             internal string WrapInBraces(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
             {
@@ -106,7 +106,7 @@ namespace Asn1View
                     buffer[written + 1] = '}';
                     return new string(buffer[..(written + 2)]);
                 }
-                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+                return $"{{{value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)}}}";
             }
         }
         private static readonly SearchValues<char> Regularscripts = SearchValues.Create("0123456789+-=()");
@@ -175,7 +175,7 @@ namespace Asn1View
             {
                 if (str.IsEmpty)
                     return string.Empty;
-                if (!str.ContainsAny(Superscripts))
+                if (!str.ContainsAny(Subscripts))
                     return str.ToString();
                 return string.Create(str.Length, str, static (span, str) =>
                 {
@@ -196,7 +196,7 @@ namespace Asn1View
             {
                 if (str.IsEmpty)
                     return string.Empty;
-                if (!str.ContainsAny(Subscripts))
+                if (!str.ContainsAny(Superscripts))
                     return str.ToString();
                 return string.Create(str.Length, str, static (span, str) =>
                 {
@@ -355,7 +355,7 @@ namespace Asn1View
                 int e = span.IndexOf('E');
                 if (e < 0) return new string(span);
                 int exp = int.Parse(span[(e + 1)..], CultureInfo.InvariantCulture);    // int: +0X -> X, -0X -> -X
-                return $"{span[..e]}\u202F×\u202F10{exp.ToString(CultureInfo.InvariantCulture).ToSuperscript()}";
+                return $"{span[..e]}\u202F×\u202F10{exp.ToSuperscript()}";
             }
         }
     }
