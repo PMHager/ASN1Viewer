@@ -112,77 +112,74 @@ namespace Asn1View
             int offset)
         {
             internal ReadOnlySpan<byte> Tlv => tlv.Span;
-            internal ReadOnlySpan<byte> Tag => tlv.Span[..tagLength];
-            internal ReadOnlySpan<byte> Length => tlv.Span.Slice(tagLength, lengthLength);
-            internal ReadOnlySpan<byte> Value => tlv.Span[(tagLength + lengthLength)..];
+            internal ReadOnlySpan<byte> Tag => Tlv[..tagLength];
+            internal ReadOnlySpan<byte> Length => Tlv.Slice(tagLength, lengthLength);
+            internal ReadOnlySpan<byte> Value => Tlv[(tagLength + lengthLength)..];
             internal int Offset => offset;
         };
         internal List<Asn> Asns => _asns;
         internal Asn? Parent => _parent;
         internal string Type
         {
-            get
+            get => _type ??= _class switch
             {
-                return _type ??= _class switch
+                Class.Universal => (Universal)_tag switch
                 {
-                    Class.Universal => (Universal)_tag switch
-                    {
-                        Universal.EndOfContents => "End Of Contents",
-                        Universal.Boolean => "BOOLEAN",
-                        Universal.Integer => $"INTEGER{_raw.Value.ToBigInteger().GetBitLength().ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
-                        Universal.BitString => $"BIT STRING{BitStringLength(ValueOctets).ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
-                        Universal.OctetString => $"OCTET STRING{ValueOctets.Length.ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
-                        Universal.Null => "NULL",
-                        Universal.ObjectIdentifier => "OBJECT IDENTIFIER",
-                        Universal.ObjectDescriptor => "ObjectDescriptor",
-                        Universal.External => "EXTERNAL",
-                        Universal.Real => "REAL",
-                        Universal.Enumerated => "ENUMERATED",
-                        Universal.Embedded => "EMBEDDED PDV",
-                        Universal.UTF8String => "UTF8String",
-                        Universal.RelativeObjectIdentifier => "RELATIVE-OID",
-                        Universal.Time => "TIME",
-                        Universal.Reserved15 => "Reserved",
-                        Universal.Sequence => "SEQUENCE",
-                        Universal.Set => "SET",
-                        Universal.NumericString => "NumericString",
-                        Universal.PrintableString => "PrintableString",
-                        Universal.T61String => "T61String",
-                        Universal.VideotexString => "VideotexString",
-                        Universal.IA5String => "IA5String",
-                        Universal.UtcTime => "UTCTime",
-                        Universal.GeneralizedTime => "GeneralizedTime",
-                        Universal.GraphicString => "GraphicString",
-                        Universal.VisibleString => "VisibleString",
-                        Universal.GeneralString => "GeneralString",
-                        Universal.UniversalString => "UniversalString",
-                        Universal.UnrestrictedCharacterString => "CHARACTER STRING",
-                        Universal.BMPString => "BMPString",
-                        Universal.Date => "DATE",
-                        Universal.TimeOfDay => "TIME-OF-DAY",
-                        Universal.DateTime => "DATE-TIME",
-                        Universal.Duration => "DURATION",
-                        Universal.ObjectIdentifierIRI => "OID-IRI",
-                        Universal.RelativeObjectIdentifierIRI => "RELATIVE-OID-IRI",
-                        Universal.DepthLimitExceeded => "DEPTH LIMIT EXCEEDED",
-                        _ => $"[UNIVERSAL {Tag}]"
-                    },
-                    Class.Application => $"[APPLICATION {Tag}]",
-                    Class.Context => _form switch
-                    {
-                        Form.Primitive => $"[{Tag}] IMPLICIT{_raw.Value.Length.ToString(CultureInfo.InvariantCulture).ToSuperscript()}",
-                        Form.Constructed or
-                        Form.Indefinite => $"[{Tag}] EXPLICIT",
-                        _ => $"[CONTEXT {Tag}]"
-                    },
-                    Class.Private => $"[PRIVATE {Tag}]",
-                    _ => string.Empty
-                };
-            }
+                    Universal.EndOfContents => "End Of Contents",
+                    Universal.Boolean => "BOOLEAN",
+                    Universal.Integer => $"INTEGER{_raw.Value.ToBigInteger().GetBitLength().ToSuperscript()}",
+                    Universal.BitString => $"BIT STRING{BitStringLength(ValueOctets)?.ToSuperscript()}",
+                    Universal.OctetString => $"OCTET STRING{ValueOctets.Length.ToSuperscript()}",
+                    Universal.Null => "NULL",
+                    Universal.ObjectIdentifier => "OBJECT IDENTIFIER",
+                    Universal.ObjectDescriptor => "ObjectDescriptor",
+                    Universal.External => "EXTERNAL",
+                    Universal.Real => "REAL",
+                    Universal.Enumerated => "ENUMERATED",
+                    Universal.Embedded => "EMBEDDED PDV",
+                    Universal.UTF8String => "UTF8String",
+                    Universal.RelativeObjectIdentifier => "RELATIVE-OID",
+                    Universal.Time => "TIME",
+                    Universal.Reserved15 => "Reserved",
+                    Universal.Sequence => "SEQUENCE",
+                    Universal.Set => "SET",
+                    Universal.NumericString => "NumericString",
+                    Universal.PrintableString => "PrintableString",
+                    Universal.T61String => "T61String",
+                    Universal.VideotexString => "VideotexString",
+                    Universal.IA5String => "IA5String",
+                    Universal.UtcTime => "UTCTime",
+                    Universal.GeneralizedTime => "GeneralizedTime",
+                    Universal.GraphicString => "GraphicString",
+                    Universal.VisibleString => "VisibleString",
+                    Universal.GeneralString => "GeneralString",
+                    Universal.UniversalString => "UniversalString",
+                    Universal.UnrestrictedCharacterString => "CHARACTER STRING",
+                    Universal.BMPString => "BMPString",
+                    Universal.Date => "DATE",
+                    Universal.TimeOfDay => "TIME-OF-DAY",
+                    Universal.DateTime => "DATE-TIME",
+                    Universal.Duration => "DURATION",
+                    Universal.ObjectIdentifierIRI => "OID-IRI",
+                    Universal.RelativeObjectIdentifierIRI => "RELATIVE-OID-IRI",
+                    Universal.DepthLimitExceeded => "DEPTH LIMIT EXCEEDED",
+                    _ => $"[UNIVERSAL {Tag}]"
+                },
+                Class.Application => $"[APPLICATION {Tag}]",
+                Class.Context => _form switch
+                {
+                    Form.Primitive => $"[{Tag}] IMPLICIT{_raw.Value.Length.ToSuperscript()}",
+                    Form.Constructed or
+                    Form.Indefinite => $"[{Tag}] EXPLICIT",
+                    _ => $"[CONTEXT {Tag}]"
+                },
+                Class.Private => $"[PRIVATE {Tag}]",
+                _ => string.Empty
+            };
             set => _type = value;
         }
-        internal static int BitStringLength(ReadOnlySpan<byte> octets) =>
-            octets.Length < 2 || octets[0] > 7 ? 0 : 8 * (octets.Length - 1) - octets[0];
+        internal static int? BitStringLength(ReadOnlySpan<byte> octets) =>
+            octets.IsEmpty || octets[0] > 7 || (octets.Length == 1 && octets[0] != 0) ? null : 8 * (octets.Length - 1) - octets[0];
         internal ReadOnlySpan<byte> ValueOctets =>
             _form != Form.Primitive && _class == Class.Universal && UniversalStringTypes.Contains((Universal)_tag)
             ? AllValueOctets((Universal)_tag) : _raw.Value;

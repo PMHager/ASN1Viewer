@@ -62,6 +62,53 @@ namespace Asn1View
             internal string? UnwrapBraces() =>
                 str is not null && str.AsSpan().UnwrapBraces() is ReadOnlySpan<char> s ? (s.Length == str.Length ? str : s.ToString()) : null;
         }
+        extension<T>(T value) where T : ISpanFormattable
+        {
+            internal string WrapInQuotes(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
+            {
+                Span<char> buffer = stackalloc char[1536];
+                buffer[0] = '"';
+                if (value.TryFormat(buffer[1..], out int written, format, provider ?? CultureInfo.CurrentCulture))
+                {
+                    buffer[written + 1] = '"';
+                    return new string(buffer[..(written + 2)]);
+                }
+                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+            }
+            internal string WrapInParentheses(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
+            {
+                Span<char> buffer = stackalloc char[1536];
+                buffer[0] = '(';
+                if (value.TryFormat(buffer[1..], out int written, format, provider ?? CultureInfo.CurrentCulture))
+                {
+                    buffer[written + 1] = ')';
+                    return new string(buffer[..(written + 2)]);
+                }
+                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+            }
+            internal string WrapInBrackets(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
+            {
+                Span<char> buffer = stackalloc char[1536];
+                buffer[0] = '[';
+                if (value.TryFormat(buffer[1..], out int written, format, provider ?? CultureInfo.CurrentCulture))
+                {
+                    buffer[written + 1] = ']';
+                    return new string(buffer[..(written + 2)]);
+                }
+                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+            }
+            internal string WrapInBraces(IFormatProvider? provider = null, ReadOnlySpan<char> format = default)
+            {
+                Span<char> buffer = stackalloc char[1536];
+                buffer[0] = '{';
+                if (value.TryFormat(buffer[1..], out int written, format, provider ?? CultureInfo.CurrentCulture))
+                {
+                    buffer[written + 1] = '}';
+                    return new string(buffer[..(written + 2)]);
+                }
+                return $"({value.ToString(format.IsEmpty ? null : format.ToString(), provider ?? CultureInfo.CurrentCulture)})";
+            }
+        }
         private static readonly SearchValues<char> Regularscripts = SearchValues.Create("0123456789+-=()");
         private static readonly SearchValues<char> Subscripts = SearchValues.Create("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎");
         private static readonly SearchValues<char> Superscripts = SearchValues.Create("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾");
@@ -167,6 +214,26 @@ namespace Asn1View
                 });
             }
         }
+        extension(int value)
+        {
+            internal string ToSubscript() => ((long)value).ToSubscript();
+            internal string ToSuperscript() => ((long)value).ToSuperscript();
+        }
+        extension(long value)
+        {
+            internal string ToSubscript()
+            {
+                Span<char> buffer = stackalloc char[64];
+                value.TryFormat(buffer, out int written, provider: CultureInfo.InvariantCulture);
+                return buffer[..written].ToSubscript();
+            }
+            internal string ToSuperscript()
+            {
+                Span<char> buffer = stackalloc char[64];
+                value.TryFormat(buffer, out int written, provider: CultureInfo.InvariantCulture);
+                return buffer[..written].ToSuperscript();
+            }
+        }
         private readonly ref struct ToHexParms(ReadOnlySpan<byte> bytes, ReadOnlySpan<char> alphabet, string delimiter)
         {
             internal readonly ReadOnlySpan<byte> Bytes = bytes;
@@ -183,18 +250,18 @@ namespace Asn1View
                     return lowercase ? Convert.ToHexStringLower(bytes) : Convert.ToHexString(bytes);
                 ReadOnlySpan<char> alphabet = lowercase ? "0123456789abcdef" : "0123456789ABCDEF";
                 int spanLength = bytes.Length * 2 + (bytes.Length - 1) * delimiter.Length;
-                return string.Create(spanLength, new ToHexParms(bytes, alphabet, delimiter), static (span, toHexParms) =>
+                return string.Create(spanLength, new ToHexParms(bytes, alphabet, delimiter), static (span, parms) =>
                 {
                     int i = 0;
-                    foreach (byte b in toHexParms.Bytes)
+                    byte b0 = parms.Bytes[0];
+                    span[i++] = parms.Alphabet[b0 >> 4];
+                    span[i++] = parms.Alphabet[b0 & 0xF];
+                    foreach (byte b in parms.Bytes[1..])
                     {
-                        if (i > 0)
-                        {
-                            toHexParms.Delimiter.CopyTo(span[i..]);
-                            i += toHexParms.Delimiter.Length;
-                        }
-                        span[i++] = toHexParms.Alphabet[b >> 4];
-                        span[i++] = toHexParms.Alphabet[b & 0xF];
+                        parms.Delimiter.CopyTo(span[i..]);
+                        i += parms.Delimiter.Length;
+                        span[i++] = parms.Alphabet[b >> 4];
+                        span[i++] = parms.Alphabet[b & 0xF];
                     }
                 });
             }
@@ -388,42 +455,6 @@ namespace Asn1View
                 int b = (int)(color.B * (1.0f - amount));
 
                 return Color.FromArgb(color.A, r, g, b);
-            }
-        }
-    }
-    internal static partial class RichTextBoxExtensions
-    {
-        extension(RichTextBox rtb)
-        {
-            internal void AddStandardContextMenu()
-            {
-                if (rtb.ContextMenuStrip is not null) return;
-                ContextMenuStrip menu = new();
-                ToolStripMenuItem undoItem = new(MenuStrings.EditUndo.WithoutAmpersandAndDots(), null, (sender, e) => rtb.Undo());
-                ToolStripMenuItem redoItem = new(MenuStrings.EditRedo.WithoutAmpersandAndDots(), null, (sender, e) => rtb.Redo());
-                ToolStripMenuItem cutItem = new(MenuStrings.EditCut.WithoutAmpersandAndDots(), null, (sender, e) => rtb.Cut());
-                ToolStripMenuItem copyItem = new(MenuStrings.EditCopy.WithoutAmpersandAndDots(), null, (sender, e) => rtb.Copy());
-                ToolStripMenuItem pasteItem = new(MenuStrings.EditPaste.WithoutAmpersandAndDots(), null, (sender, e) => rtb.Paste());
-                ToolStripMenuItem deleteItem = new(MenuStrings.EditDelete.WithoutAmpersandAndDots(), null, (sender, e) => rtb.SelectedText = "");
-                ToolStripMenuItem selectAllItem = new(MenuStrings.EditSelectAll.WithoutAmpersandAndDots(), null, (sender, e) => rtb.SelectAll());
-                menu.Items.AddRange(undoItem, redoItem,
-                                    new ToolStripSeparator(),
-                                    cutItem, copyItem, pasteItem, deleteItem,
-                                    new ToolStripSeparator(),
-                                    selectAllItem
-                                    );
-                menu.Opening += (sender, e) =>
-                {
-                    undoItem.Enabled = !rtb.ReadOnly && rtb.CanUndo;
-                    redoItem.Enabled = !rtb.ReadOnly && rtb.CanRedo;
-                    cutItem.Enabled = !rtb.ReadOnly && rtb.SelectionLength > 0;
-                    copyItem.Enabled = rtb.SelectionLength > 0;
-                    pasteItem.Enabled = !rtb.ReadOnly && Clipboard.ContainsText();
-                    deleteItem.Enabled = !rtb.ReadOnly && rtb.SelectionLength > 0;
-                    selectAllItem.Enabled = rtb.TextLength > 0;
-                };
-                rtb.ContextMenuStrip = menu;
-                rtb.Disposed += (sender, e) => menu.Dispose();
             }
         }
     }

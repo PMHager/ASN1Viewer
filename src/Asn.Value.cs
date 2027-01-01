@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Asn1View
@@ -14,124 +15,140 @@ namespace Asn1View
         private string? _value;
         internal string Value
         {
-            get
+            get => _value ??= _class switch
             {
-                return _value ??= _class switch
+                Class.Universal => (Universal)_tag switch
                 {
-                    Class.Universal => (Universal)_tag switch
-                    {
-                        Universal.EndOfContents => string.Empty,
-                        Universal.Boolean => DecodeBoolean(ValueOctets),
-                        Universal.Integer => DecodeInteger(ValueOctets),
-                        Universal.BitString => DecodeBitString(ValueOctets),
-                        Universal.OctetString => DecodeOctetString(ValueOctets),
-                        Universal.Null => string.Empty,
-                        Universal.ObjectIdentifier => DecodeObjectIdentifier(ValueOctets),
-                        Universal.ObjectDescriptor => DecodeRestrictedString(ValueOctets),
-                        Universal.External => string.Empty,
-                        Universal.Real => DecodeReal(ValueOctets),
-                        Universal.Enumerated => DecodeInteger(ValueOctets),
-                        Universal.Embedded => string.Empty,
-                        Universal.UTF8String => DecodeUTF8String(ValueOctets),
-                        Universal.RelativeObjectIdentifier => DecodeRelativeObjectIdentifier(ValueOctets),
-                        Universal.Time => DecodeTime(ValueOctets),
-                        Universal.Sequence => string.Empty,
-                        Universal.Set => string.Empty,
-                        Universal.NumericString => DecodeNumericString(ValueOctets),
-                        Universal.PrintableString => DecodePrintableString(ValueOctets),
-                        Universal.T61String => DecodeRestrictedString(ValueOctets),
-                        Universal.VideotexString => DecodeRestrictedString(ValueOctets),
-                        Universal.IA5String => DecodeIA5String(ValueOctets),
-                        Universal.UtcTime => DecodeUtcTime(ValueOctets),
-                        Universal.GeneralizedTime => DecodeGeneralizedTime(ValueOctets),
-                        Universal.GraphicString => DecodeRestrictedString(ValueOctets),
-                        Universal.VisibleString => DecodeVisibleString(ValueOctets),
-                        Universal.GeneralString => DecodeRestrictedString(ValueOctets),
-                        Universal.UniversalString => DecodeUniversalString(ValueOctets),
-                        Universal.UnrestrictedCharacterString => string.Empty,
-                        Universal.BMPString => DecodeBMPString(ValueOctets),
-                        Universal.Date => DecodeDate(ValueOctets),
-                        Universal.TimeOfDay => DecodeTimeOfDay(ValueOctets),
-                        Universal.DateTime => DecodeDateTime(ValueOctets),
-                        Universal.Duration => DecodeDuration(ValueOctets),
-                        Universal.ObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
-                        Universal.RelativeObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
-                        _ => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets)
-                    },
-                    Class.Application or
-                    Class.Context or
-                    Class.Private => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets),
-                    _ => string.Empty
-                };
-            }
+                    Universal.EndOfContents => string.Empty,
+                    Universal.Boolean => DecodeBoolean(ValueOctets),
+                    Universal.Integer => DecodeInteger(ValueOctets),
+                    Universal.BitString => DecodeBitString(ValueOctets),
+                    Universal.OctetString => DecodeOctetString(ValueOctets),
+                    Universal.Null => string.Empty,
+                    Universal.ObjectIdentifier => DecodeObjectIdentifier(ValueOctets),
+                    Universal.ObjectDescriptor => DecodeRestrictedString(ValueOctets),
+                    Universal.External => string.Empty,
+                    Universal.Real => DecodeReal(ValueOctets),
+                    Universal.Enumerated => DecodeInteger(ValueOctets),
+                    Universal.Embedded => string.Empty,
+                    Universal.UTF8String => DecodeUTF8String(ValueOctets),
+                    Universal.RelativeObjectIdentifier => DecodeObjectIdentifier(ValueOctets, true),
+                    Universal.Time => DecodeTime(ValueOctets),
+                    Universal.Sequence => string.Empty,
+                    Universal.Set => string.Empty,
+                    Universal.NumericString => DecodeNumericString(ValueOctets),
+                    Universal.PrintableString => DecodePrintableString(ValueOctets),
+                    Universal.T61String => DecodeRestrictedString(ValueOctets),
+                    Universal.VideotexString => DecodeRestrictedString(ValueOctets),
+                    Universal.IA5String => DecodeIA5String(ValueOctets),
+                    Universal.UtcTime => DecodeUtcTime(ValueOctets),
+                    Universal.GeneralizedTime => DecodeGeneralizedTime(ValueOctets),
+                    Universal.GraphicString => DecodeRestrictedString(ValueOctets),
+                    Universal.VisibleString => DecodeVisibleString(ValueOctets),
+                    Universal.GeneralString => DecodeRestrictedString(ValueOctets),
+                    Universal.UniversalString => DecodeUniversalString(ValueOctets),
+                    Universal.UnrestrictedCharacterString => string.Empty,
+                    Universal.BMPString => DecodeBMPString(ValueOctets),
+                    Universal.Date => DecodeDate(ValueOctets),
+                    Universal.TimeOfDay => DecodeTimeOfDay(ValueOctets),
+                    Universal.DateTime => DecodeDateTime(ValueOctets),
+                    Universal.Duration => DecodeDuration(ValueOctets),
+                    Universal.ObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
+                    Universal.RelativeObjectIdentifierIRI => DecodeUTF8String(ValueOctets),
+                    _ => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets)
+                },
+                Class.Application or
+                Class.Context or
+                Class.Private => _asns.Count > 0 ? string.Empty : DecodeOctetString(ValueOctets),
+                _ => string.Empty
+            };
             set => _value = value;
         }
-        internal static string DecodeUniversalString(ReadOnlySpan<byte> octets)
+        private static string DecodeString(ReadOnlySpan<byte> octets, Encoding codepage)
         {
-            if (octets.Length % 4 != 0)
-                return $"INVALID UniversalString: '{octets.ToHex()}'H";
-            try
+            if (octets.IsEmpty) return "\"\"";
+            int charCount = codepage.GetCharCount(octets);
+            return string.Create(charCount + 2, new DecodeCodepageParms(octets, codepage), static (span, parms) =>
             {
-                return $"\"{Encoding.GetEncoding(12001).GetString(octets)}\"";
-            }
-            catch (ArgumentException)
-            {
-                return $"INVALID UniversalString: '{octets.ToHex()}'H";
-            }
+                span[0] = '"';
+                parms.Codepage.GetChars(parms.Octets, span[1..^1]);
+                span[^1] = '"';
+            });
         }
-        internal static string DecodeBMPString(ReadOnlySpan<byte> octets)
+        private readonly ref struct DecodeCodepageParms(ReadOnlySpan<byte> octets, Encoding codepage)
         {
-            if (octets.Length % 2 != 0)
-                return $"INVALID BMPString: '{octets.ToHex()}'H";
-            try
-            {
-                if (2 <= octets.Length && 0xFF == octets[0] && 0xFE == octets[1])                                         // UTF16LE: BOM = FF FE 
-                    return $"\"{Encoding.Unicode.GetString(octets[2..])}\"";
-                else if (2 <= octets.Length && 0xFE == octets[0] && 0xFF == octets[1])                                         // UTF16BE: BOM = FE FF 
-                    return $"\"{Encoding.BigEndianUnicode.GetString(octets[2..])}\"";
-                else
-                    return $"\"{Encoding.BigEndianUnicode.GetString(octets)}\"";
-            }
-            catch (ArgumentException)
-            {
-                return $"INVALID BMPString: '{octets.ToHex()}'H";
-            }
+            internal readonly ReadOnlySpan<byte> Octets = octets;
+            internal readonly Encoding Codepage = codepage;
         }
-        internal static string DecodeUTF8String(ReadOnlySpan<byte> octets) => $"\"{Encoding.UTF8.GetString(octets)}\"";
-        internal static string DecodeRestrictedString(ReadOnlySpan<byte> octets) => $"\"{Encoding.Latin1.GetString(octets)}\"";
-        private static string DecodeRestrictedString(
-            ReadOnlySpan<byte> octets,
-            SearchValues<char>? allowed = null,
-            byte minByte = 0x00,
-            byte maxByte = 0xFF)
+        private static readonly Encoding Utf32BigEndian = Encoding.GetEncoding(12001);
+        private static string DecodeString(ReadOnlySpan<byte> octets, SearchValues<byte> allowed)
         {
-            Span<char> chars = octets.Length <= 256 ? stackalloc char[octets.Length] : new char[octets.Length];
-            int i = 0;
-            foreach (byte b in octets)
+            if (octets.IsEmpty) return "\"\""; ;
+            return string.Create(octets.Length + 2, new DecodeAllowedParms(octets, allowed), static (span, parms) =>
             {
-                char c = (char)b;
-                chars[i++] = (minByte <= b && b <= maxByte && (allowed is null || allowed.Contains(c))) ? c : '?';
-            }
-            return new string(chars).WrapInQuotes();
+                int i = 0;
+                span[i++] = '"';
+                foreach (byte octet in parms.Octets)
+                {
+                    span[i++] = (parms.Allowed.Contains(octet)) ? (char)octet : '?';
+                }
+                span[i] = '"';
+            });
         }
-        private static readonly SearchValues<char> NumericChars =
-            SearchValues.Create("0123456789 ");
-        internal static string DecodeNumericString(ReadOnlySpan<byte> octets) =>
-            DecodeRestrictedString(octets, NumericChars, 0x20, 0x39);
-        private static readonly SearchValues<char> PrintableChars =
-            SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 '()+,-./:=?");
-        internal static string DecodePrintableString(ReadOnlySpan<byte> octets) =>
-            DecodeRestrictedString(octets, PrintableChars, 0x20, 0x7A);
-        internal static string DecodeVisibleString(ReadOnlySpan<byte> octets) =>
-            DecodeRestrictedString(octets, minByte: 0x20, maxByte: 0x7E);
-        internal static string DecodeIA5String(ReadOnlySpan<byte> octets) =>
-            Encoding.ASCII.GetString(octets).WrapInQuotes();
-        private static readonly CultureInfo AsnTimeCulture = CreateAsnTimeCulture();
-        private static CultureInfo CreateAsnTimeCulture()
+        private readonly ref struct DecodeAllowedParms(ReadOnlySpan<byte> octets, SearchValues<byte> allowed)
         {
-            CultureInfo culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
-            culture.Calendar.TwoDigitYearMax = 2049; // RFC 5280: 50..49 => 1950....2049
-            return culture;
+            internal readonly ReadOnlySpan<byte> Octets = octets;
+            internal readonly SearchValues<byte> Allowed = allowed;
+        }
+        private static string DecodeString(ReadOnlySpan<byte> octets, byte min, byte max)
+        {
+            if (octets.IsEmpty) return "\"\"";
+            return string.Create(octets.Length + 2, new DecodeRangeParms(octets, min, max), static (span, parms) =>
+            {
+                int i = 0;
+                span[i++] = '"';
+                foreach (byte octet in parms.Octets)
+                {
+                    span[i++] = (parms.Min <= octet && octet <= parms.Max) ? (char)octet : '?';
+                }
+                span[i] = '"';
+            });
+        }
+        private readonly ref struct DecodeRangeParms(ReadOnlySpan<byte> octets, byte min, byte max)
+        {
+            internal readonly ReadOnlySpan<byte> Octets = octets;
+            internal readonly byte Min = min;
+            internal readonly byte Max = max;
+        }
+        internal static string DecodeUniversalString(ReadOnlySpan<byte> octets) =>
+            octets.Length % 4 == 0
+            ? DecodeString(octets, Utf32BigEndian)
+            : $"INVALID UniversalString: '{octets.ToHex()}'H";
+        internal static string DecodeBMPString(ReadOnlySpan<byte> octets) =>
+            octets.Length % 2 == 0
+            ? octets switch
+            {
+                [0xFF, 0xFE, ..] => DecodeString(octets[2..], Encoding.Unicode),            // UTF16LE: BOM = FF FE
+                [0xFE, 0xFF, ..] => DecodeString(octets[2..], Encoding.BigEndianUnicode),   // UTF16BE: BOM = FE FF
+                _ => DecodeString(octets, Encoding.BigEndianUnicode)
+            }
+            : $"INVALID BMPString: '{octets.ToHex()}'H";
+        internal static string DecodeUTF8String(ReadOnlySpan<byte> octets) => DecodeString(octets, Encoding.UTF8);
+        internal static string DecodeRestrictedString(ReadOnlySpan<byte> octets) => DecodeString(octets, Encoding.Latin1);
+        internal static string DecodeNumericString(ReadOnlySpan<byte> octets) => DecodeString(octets, NumericChars);
+        private static readonly SearchValues<byte> NumericChars = SearchValues.Create("0123456789 "u8);
+        internal static string DecodePrintableString(ReadOnlySpan<byte> octets) => DecodeString(octets, PrintableChars);
+        private static readonly SearchValues<byte> PrintableChars =
+            SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 '()+,-./:=?"u8);
+        internal static string DecodeVisibleString(ReadOnlySpan<byte> octets) => DecodeString(octets, 0x20, 0x7E);
+        internal static string DecodeIA5String(ReadOnlySpan<byte> octets) => DecodeString(octets, Encoding.ASCII);
+        internal static string DecodeUtcTime(ReadOnlySpan<byte> octets)
+        {
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written)
+            && DateTimeOffset.TryParseExact(buffer[..written], UtcTimeFormats, AsnTimeCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                return dto.LocalDateTime.WrapInParentheses(CultureInfo.CurrentCulture);
+            return $"INVALID UTCTime: '{Encoding.ASCII.GetString(octets)}'";
         }
         private static readonly string[] UtcTimeFormats =
         [
@@ -142,12 +159,23 @@ namespace Asn1View
             "yyMMddHHmmss",
             "yyMMddHHmm"
         ];
-        internal static string DecodeUtcTime(ReadOnlySpan<byte> octets)
+        private static readonly CultureInfo AsnTimeCulture = CreateAsnTimeCulture();
+        private static CultureInfo CreateAsnTimeCulture()
         {
-            string text = Encoding.ASCII.GetString(octets);
-            return DateTimeOffset.TryParseExact(text, UtcTimeFormats, AsnTimeCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
-                ? dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                : $"INVALID UTCTime: '{text}'";
+            CultureInfo culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+            culture.Calendar.TwoDigitYearMax = 2049; // RFC 5280: 50..49 => 1950....2049
+            return CultureInfo.ReadOnly(culture);
+        }
+        internal static string DecodeGeneralizedTime(ReadOnlySpan<byte> octets)
+        {
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written))
+            {
+                buffer[..written].Replace(',', '.');
+                if (DateTimeOffset.TryParseExact(buffer[..written], GeneralizedTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                    return dto.LocalDateTime.WrapInParentheses(CultureInfo.CurrentCulture);
+            }
+            return $"INVALID GeneralizedTime: '{Encoding.ASCII.GetString(octets)}'";
         }
         private static readonly string[] GeneralizedTimeFormats =
         [
@@ -163,39 +191,45 @@ namespace Asn1View
             "yyyyMMddHHmm",
             "yyyyMMddHH"
         ];
-        internal static string DecodeGeneralizedTime(ReadOnlySpan<byte> octets)
-        {
-            string text = Encoding.ASCII.GetString(octets).Replace(',', '.');
-            return DateTimeOffset.TryParseExact(text, GeneralizedTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
-                ? dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                : $"INVALID GeneralizedTime: '{text}'";
-        }
         internal static string DecodeTime(ReadOnlySpan<byte> octets)
         {
-            string text = Encoding.ASCII.GetString(octets);
-            return !text.Contains('/', StringComparison.Ordinal) && !text.StartsWith('R') && !text.StartsWith('P')
-                && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
-                ? dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                : DecodeRestrictedString(octets);
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written) 
+            && written > 0 && !buffer[..written].Contains('/') && buffer[0] != 'R' && buffer[0] !='P'
+            && DateTimeOffset.TryParse(buffer[..written], CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                return dto.LocalDateTime.WrapInParentheses(CultureInfo.CurrentCulture);
+            return DecodeRestrictedString(octets);
         }
         internal static string DecodeUnixTime(ReadOnlySpan<byte> octets)
         {
             BigInteger unixTime = octets.ToBigInteger();
             return long.MinValue <= unixTime && unixTime <= long.MaxValue
-                ? DateTime.UnixEpoch.AddSeconds((long)unixTime).ToLocalTime().ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                :  $"INVALID INTEGER: '{octets.ToHex()}'H";
+                ? DateTime.UnixEpoch.AddSeconds((long)unixTime).ToLocalTime().WrapInParentheses(CultureInfo.CurrentCulture)
+                :  $"INVALID UNIX TIME INTEGER: '{octets.ToHex()}'H";
+        }
+        internal static string DecodeDate(ReadOnlySpan<byte> octets)
+        {
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written)
+            && DateOnly.TryParseExact(buffer[..written], DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date))
+                return date.WrapInParentheses(CultureInfo.CurrentCulture);
+            return $"INVALID DATE: '{Encoding.ASCII.GetString(octets)}'";
         }
         private static readonly string[] DateFormats =
         [
             "yyyyMMdd",
             "yyyy-MM-dd"
         ];
-        internal static string DecodeDate(ReadOnlySpan<byte> octets)
+        internal static string DecodeTimeOfDay(ReadOnlySpan<byte> octets)
         {
-            string text = Encoding.ASCII.GetString(octets);
-            return DateOnly.TryParseExact(text, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date)
-                ? date.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                : $"INVALID DATE: '{text}'";
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written))
+            {
+                buffer[..written].Replace(',', '.');
+                if (DateTimeOffset.TryParseExact(buffer[..written], TimeOfDayFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                    return dto.LocalDateTime.ToLongTimeString().WrapInParentheses();
+            }
+            return $"INVALID TIME-OF-DAY: '{Encoding.ASCII.GetString(octets)}'";
         }
         private static readonly string[] TimeOfDayFormats =
         [
@@ -212,12 +246,16 @@ namespace Asn1View
             "HH:mm:sszzz",
             "HH:mm:ss.FFFFFFFzzz"
         ];
-        internal static string DecodeTimeOfDay(ReadOnlySpan<byte> octets)
+        internal static string DecodeDateTime(ReadOnlySpan<byte> octets)
         {
-            string text = Encoding.ASCII.GetString(octets).Replace(',', '.');
-            return DateTimeOffset.TryParseExact(text, TimeOfDayFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
-                ? dto.LocalDateTime.ToLongTimeString().WrapInParentheses()
-                : $"INVALID TIME-OF-DAY: '{text}'";
+            Span<char> buffer = stackalloc char[64];
+            if (octets.Length <= buffer.Length && Encoding.ASCII.TryGetChars(octets, buffer, out int written))
+            {
+                buffer[..written].Replace(',', '.');
+                if (DateTimeOffset.TryParseExact(buffer[..written], DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto))
+                return dto.LocalDateTime.WrapInParentheses(CultureInfo.CurrentCulture);
+            }
+            return $"INVALID DATE-TIME: '{Encoding.ASCII.GetString(octets)}'";
         }
         private static readonly string[] DateTimeFormats =
         [
@@ -234,13 +272,6 @@ namespace Asn1View
             "yyyy-MM-dd'T'HH:mm:sszzz",
             "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"
         ];
-        internal static string DecodeDateTime(ReadOnlySpan<byte> octets)
-        {
-            string text = Encoding.ASCII.GetString(octets).Replace(',', '.');
-            return DateTimeOffset.TryParseExact(text, DateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out DateTimeOffset dto)
-                ? dto.LocalDateTime.ToString(CultureInfo.CurrentCulture).WrapInParentheses()
-                : $"INVALID DATE-TIME: '{text}'";
-        }
         internal static string DecodeDuration(ReadOnlySpan<byte> octets)
         {
             string text = Encoding.ASCII.GetString(octets).Replace(',', '.');
@@ -285,33 +316,39 @@ namespace Asn1View
                 : $"INVALID DURATION: '{text}'";
         }
         internal static string DecodeOctetString(ReadOnlySpan<byte> octets) =>
-               octets.Length == 1 && octets[0] == 0x00 ? "FALSE"
-             : octets.Length == 1 && octets[0] == 0xFF ? "TRUE"
-             : octets.All(b => 31 < b && b < 128) ? DecodeRestrictedString(octets)
-             : $"'{octets.ToHex()}'H";
-        internal static string DecodeBitString(ReadOnlySpan<byte> octets)
-        {
-            int length = BitStringLength(octets);
-            if (length == 0)
+              octets.Length == 1 && octets[0] == 0x00 ? "FALSE"
+            : octets.Length == 1 && octets[0] == 0xFF ? "TRUE"
+            : octets.IndexOfAnyExceptInRange((byte)32, (byte)127) < 0 ? DecodeRestrictedString(octets)
+            : $"'{octets.ToHex()}'H";
+        internal static string DecodeBitString(ReadOnlySpan<byte> octets) =>
+            BitStringLength(octets) switch
             {
-                return octets.Length < 1 || octets[0] > 7 || (octets.Length == 1 && octets[0] != 0)
-                    ? $"INVALID BIT STRING: '{octets.ToHex()}'H"
-                    : "''B";
-            }
-            Span<byte> bits = new byte[3 + length];
-            int i, n, b = 0;
-            bits[b++] = (byte)'\'';
-            for (i = 1; i < octets.Length - 1; i++)
-                for (n = 7; n >= 0; n--)
-                    bits[b++] = (byte)('0' + (1 & (octets[i] >> n)));
-            for (n = 7; n >= octets[0]; n--)
-                bits[b++] = (byte)('0' + (1 & (octets[i] >> n)));
-            bits[b++] = (byte)'\'';
-            bits[b++] = (byte)'B';
-            return Encoding.ASCII.GetString(bits);
-        }
-        internal static string DecodeBoolean(ReadOnlySpan<byte> octets) => octets.Length == 1 ? (octets[0] != 0) ? "TRUE" : "FALSE" : "INVALID";
-        internal static string DecodeInteger(ReadOnlySpan<byte> octets) => $"({octets.ToBigInteger():R})";
+                null => $"INVALID BIT STRING: '{octets.ToHex()}'H",
+                0 => "''B",
+                int length => string.Create(3 + length, octets, static (chars, octets) =>
+                {
+                    int b = 0;
+                    byte octet;
+                    chars[b++] = '\'';
+                    int l = octets.Length - 1;
+                    for (int i = 1; i < l; i++)
+                    {
+                        octet = octets[i];
+                        for (int n = 7; n >= 0; n--)
+                            chars[b++] = (char)('0' + ((octet >> n) & 1));
+                    }
+                    octet = octets[l];
+                    for (int n = 7; n >= octets[0]; n--)
+                        chars[b++] = (char)('0' + ((octet >> n) & 1));
+                    chars[b++] = '\'';
+                    chars[b] = 'B';
+                })
+            };
+        internal static string DecodeBoolean(ReadOnlySpan<byte> octets) => 
+            octets.Length == 1 
+            ? (octets[0] != 0) ? "TRUE" : "FALSE" 
+            : $"INVALID BOOLEAN: '{octets.ToHex()}'H";
+        internal static string DecodeInteger(ReadOnlySpan<byte> octets) => octets.ToBigInteger().WrapInParentheses(CultureInfo.CurrentCulture, "R");
         internal static string DecodeReal(ReadOnlySpan<byte> octets)
         {
             if (octets.IsEmpty)                     // +0
@@ -352,7 +389,7 @@ namespace Asn1View
             if (length == 0 || octets.Length <= offset + length)
                 return $"INVALID REAL: '{octets.ToHex()}'H";
             BigInteger exponent = new(octets.Slice(offset, length), false, true);
-            BigInteger mantissa = new(octets.Slice(offset + length), true, true);
+            BigInteger mantissa = new(octets[(offset + length)..], true, true);
             if (mantissa.IsZero)
                 return negative ? "(-0)" : "(0)";
             exponent = exponent * baseF + scaleF;
@@ -367,15 +404,14 @@ namespace Asn1View
                 ? string.Empty
                 : $"\u202F×\u202F2{exponent.ToString(CultureInfo.InvariantCulture).ToSuperscript()}";
             return $"({(negative ? "-" : "")}{mantissa}{exp})";
-
         }
         private static string DecimalRealToString(ReadOnlySpan<byte> octets)
         {
             if (octets[0] is not (1 or 2 or 3) || octets.Length < 2)
                 return $"INVALID REAL: '{octets.ToHex()}'H";
-            ReadOnlySpan<byte> field = octets.Slice(1);
+            ReadOnlySpan<byte> field = octets[1..];
             Span<char> chars = field.Length <= 128 ? stackalloc char[field.Length] : new char[field.Length];
-            chars = chars.Slice(0, Encoding.ASCII.GetChars(field, chars));
+            chars = chars[..Encoding.ASCII.GetChars(field, chars)];
             chars = chars.TrimStart(' ');
             chars.Replace(',', '.');
             if (double.TryParse(chars, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
@@ -387,60 +423,47 @@ namespace Asn1View
             }
             return chars.ToString().WrapInParentheses();
         }
-        internal static string DecodeObjectIdentifier(ReadOnlySpan<byte> octets)
+        internal static string DecodeObjectIdentifier(ReadOnlySpan<byte> octets, bool relative = false)
         {
-            const ulong ASN_DATA_FREE = 0xFE00000000000000;
+            const ulong ASN_DATA_FREE = 0xFE000000_00000000;
             const byte ASN_LOOP_FLAG = 0b1000_0000;
             const byte ASN_DATA_MASK = 0b0111_1111;
             const byte ASN_DATA_LSHL = 7;
-            const byte CCITT = 0;
-            const byte ISO = 1;
-            const byte JOINT = 2;
-            List<ulong> oid = [];
-            ulong sid;
-            int i = 0;
-            while (i < octets.Length)
+            const string CCITT = "0.";
+            const string ISO = "1.";
+            const string JOINT = "2.";
+            if (octets.IsEmpty || (octets[^1] & ASN_LOOP_FLAG) != 0)
+                return $"INVALID Object Identifier: '{octets.ToHex()}'H";
+            DefaultInterpolatedStringHandler sh = new(octets.Length, octets.Length);
+            ulong sid = 0;
+            foreach (byte octet in octets)
             {
-                sid = (ulong)(octets[i] & ASN_DATA_MASK);        // Load first subidentifier octet
-                while (0 != (octets[i++] & ASN_LOOP_FLAG))
+                if (0 != (sid & ASN_DATA_FREE))
                 {
-                    if (i >= octets.Length || 0 != (sid & ASN_DATA_FREE))
-                        return $"INVALID Object Identifier: '{octets.ToHex()}'H";
-                    sid <<= ASN_DATA_LSHL;
-                    sid += (ulong)(octets[i] & ASN_DATA_MASK);   // Load ext. subidentifier octets
+                    sh.Clear();
+                    return $"INVALID Object Identifier: '{octets.ToHex()}'H";
                 }
-                if (0 < oid.Count)
-                    oid.Add(sid);               // Third and above subidentifiers
-                else if (sid < 40)
-                    oid = [CCITT, sid];         // First subidentifier {itu-t(0)} and second subidentifier
-                else if (sid < 80)
-                    oid = [ISO, sid - 40];      // First subidentifier {iso(1)} and second subidentifier
-                else
-                    oid = [JOINT, sid - 80];    // First  subidentifier {joint-iso-itu-t(2)} and second subidentifier
-            }
-            return string.Join(".", oid);
-        }
-        internal static string DecodeRelativeObjectIdentifier(ReadOnlySpan<byte> span)
-        {
-            const ulong ASN_DATA_FREE = 0xFE00000000000000;
-            const byte ASN_LOOP_FLAG = 0x80;
-            const byte ASN_DATA_MASK = 0x7F;
-            const byte ASN_DATA_LSHL = 7;
-            List<ulong> oid = [];
-            int i = 0;
-            while (i < span.Length)
-            {
-                ulong sid = (ulong)(span[i] & ASN_DATA_MASK);
-                while (0 != (span[i++] & ASN_LOOP_FLAG))
+                sid <<= ASN_DATA_LSHL;
+                sid += (ulong)(octet & ASN_DATA_MASK);
+                if ((octet & ASN_LOOP_FLAG) == 0)
                 {
-                    if (i >= span.Length || 0 != (sid & ASN_DATA_FREE))
-                        return $"INVALID Relative Object Identifier: '{span.ToHex()}'H";
-                    sid <<= ASN_DATA_LSHL;
-                    sid += (ulong)(span[i] & ASN_DATA_MASK);
+                    if (!sh.Text.IsEmpty)
+                        sh.AppendLiteral(".");
+                    else if (!relative)
+                    {
+                        (string sid1, sid) = sid switch
+                        {
+                            < 40 => (CCITT, sid),       // First subidentifier {itu-t(0),(sid)}
+                            < 80 => (ISO, sid - 40),    // First subidentifier {iso(1),(sid-40)}
+                            _ => (JOINT, sid - 80)      // First subidentifier {joint-iso-itu-t(2),(sid-80)}
+                        };
+                        sh.AppendLiteral(sid1);
+                    }
+                    sh.AppendFormatted(sid);            // Next subidentifiers
+                    sid = 0;
                 }
-                oid.Add(sid);
             }
-            return string.Join(".", oid);
+            return sh.ToStringAndClear();
         }
     }
 }
